@@ -1,0 +1,625 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootEditor"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ae_bg_dark"
+    android:orientation="vertical">
+
+    <!-- TOP BAR -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@color/ae_panel"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_button_accent"
+                android:gravity="center"
+                android:text="Ae"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="After Effects"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="Mobile Studio"
+                android:textColor="@color/ae_text_secondary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <View android:layout_width="16dp" android:layout_height="1dp" />
+
+        <ImageButton
+            android:id="@+id/btnNew"
+            style="@style/AEToolButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="New"
+            android:src="@drawable/ic_add" />
+        <TextView
+            android:id="@+id/btnNewLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=" New"
+            android:textColor="@color/ae_text_secondary"
+            android:textSize="12sp" />
+
+        <View android:layout_width="10dp" android:layout_height="1dp" />
+
+        <ImageButton
+            android:id="@+id/btnOpen"
+            style="@style/AEToolButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="Open"
+            android:src="@drawable/ic_folder_open" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=" Open"
+            android:textColor="@color/ae_text_secondary"
+            android:textSize="12sp" />
+
+        <View android:layout_width="10dp" android:layout_height="1dp" />
+
+        <ImageButton
+            android:id="@+id/btnSave"
+            style="@style/AEToolButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="Save"
+            android:src="@drawable/ic_save" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=" Save"
+            android:textColor="@color/ae_text_secondary"
+            android:textSize="12sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnUndo"
+            style="@style/AEToolButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="Undo"
+            android:src="@drawable/ic_undo" />
+        <ImageButton
+            android:id="@+id/btnRedo"
+            style="@style/AEToolButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="Redo"
+            android:src="@drawable/ic_redo" />
+
+        <View android:layout_width="12dp" android:layout_height="1dp" />
+
+        <TextView
+            android:id="@+id/btnResolution"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:background="@drawable/bg_button_dark"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="1080P"
+            android:textColor="@color/ae_text"
+            android:textSize="12sp" />
+
+        <View android:layout_width="6dp" android:layout_height="1dp" />
+
+        <TextView
+            android:id="@+id/btnFps"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:background="@drawable/bg_button_dark"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="30 FPS"
+            android:textColor="@color/ae_text"
+            android:textSize="12sp" />
+
+        <View android:layout_width="8dp" android:layout_height="1dp" />
+
+        <ImageButton
+            android:id="@+id/btnSettings"
+            style="@style/AEToolButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="Settings"
+            android:src="@drawable/ic_settings" />
+
+        <View android:layout_width="8dp" android:layout_height="1dp" />
+
+        <TextView
+            android:id="@+id/btnExport"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_button_accent"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="↑ Export"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnMore"
+            style="@style/AEToolButton"
+            android:layout_width="32dp"
+            android:layout_height="36dp"
+            android:contentDescription="More"
+            android:src="@drawable/ic_more" />
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/ae_border" />
+
+    <!-- MAIN AREA -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- LEFT TOOLBAR -->
+        <ScrollView
+            android:layout_width="52dp"
+            android:layout_height="match_parent"
+            android:background="@color/ae_panel"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/toolColumn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
+
+                <ImageButton android:id="@+id/toolSelect" style="@style/AEToolButton" android:contentDescription="Selection Tool" android:src="@drawable/ic_select" android:tag="SELECT" />
+                <ImageButton android:id="@+id/toolHand" style="@style/AEToolButton" android:contentDescription="Hand Tool" android:src="@drawable/ic_hand" android:tag="HAND" />
+                <ImageButton android:id="@+id/toolZoom" style="@style/AEToolButton" android:contentDescription="Zoom Tool" android:src="@drawable/ic_zoom" android:tag="ZOOM" />
+                <ImageButton android:id="@+id/toolRotate" style="@style/AEToolButton" android:contentDescription="Rotation Tool" android:src="@drawable/ic_rotate" android:tag="ROTATION" />
+                <ImageButton android:id="@+id/toolPanBehind" style="@style/AEToolButton" android:contentDescription="Pan Behind Tool" android:src="@drawable/ic_pan_behind" android:tag="PAN_BEHIND" />
+
+                <View android:layout_width="28dp" android:layout_height="1dp" android:layout_marginTop="4dp" android:layout_marginBottom="4dp" android:background="@color/ae_border" />
+
+                <ImageButton android:id="@+id/toolRect" style="@style/AEToolButton" android:contentDescription="Rectangle Tool" android:src="@drawable/ic_rectangle" android:tag="RECTANGLE" />
+                <ImageButton android:id="@+id/toolEllipse" style="@style/AEToolButton" android:contentDescription="Ellipse Tool" android:src="@drawable/ic_ellipse" android:tag="ELLIPSE" />
+                <ImageButton android:id="@+id/toolPolygon" style="@style/AEToolButton" android:contentDescription="Polygon Tool" android:src="@drawable/ic_polygon" android:tag="POLYGON" />
+                <ImageButton android:id="@+id/toolStar" style="@style/AEToolButton" android:contentDescription="Star Tool" android:src="@drawable/ic_star" android:tag="STAR" />
+
+                <View android:layout_width="28dp" android:layout_height="1dp" android:layout_marginTop="4dp" android:layout_marginBottom="4dp" android:background="@color/ae_border" />
+
+                <ImageButton android:id="@+id/toolPen" style="@style/AEToolButton" android:contentDescription="Pen Tool" android:src="@drawable/ic_pen" android:tag="PEN" />
+                <ImageButton android:id="@+id/toolText" style="@style/AEToolButton" android:contentDescription="Text Tool" android:src="@drawable/ic_text" android:tag="TEXT" />
+                <ImageButton android:id="@+id/toolBrush" style="@style/AEToolButton" android:contentDescription="Brush Tool" android:src="@drawable/ic_brush" android:tag="BRUSH" />
+                <ImageButton android:id="@+id/toolClone" style="@style/AEToolButton" android:contentDescription="Clone Stamp Tool" android:src="@drawable/ic_clone" android:tag="CLONE_STAMP" />
+                <ImageButton android:id="@+id/toolEraser" style="@style/AEToolButton" android:contentDescription="Eraser Tool" android:src="@drawable/ic_eraser" android:tag="ERASER" />
+                <ImageButton android:id="@+id/toolRoto" style="@style/AEToolButton" android:contentDescription="Roto Brush Tool" android:src="@drawable/ic_roto" android:tag="ROTO_BRUSH" />
+                <ImageButton android:id="@+id/toolPuppet" style="@style/AEToolButton" android:contentDescription="Puppet Pin Tool" android:src="@drawable/ic_puppet" android:tag="PUPPET_PIN" />
+                <ImageButton android:id="@+id/toolCamera" style="@style/AEToolButton" android:contentDescription="Camera Tool" android:src="@drawable/ic_camera_tool" android:tag="CAMERA_TOOL" />
+                <ImageButton android:id="@+id/tool3D" style="@style/AEToolButton" android:contentDescription="3D Transform Tool" android:src="@drawable/ic_3d_transform" android:tag="TRANSFORM_3D" />
+            </LinearLayout>
+        </ScrollView>
+
+        <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+
+        <!-- CENTER: PREVIEW + TRANSPORT -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:padding="4dp">
+
+            <FrameLayout
+                android:id="@+id/previewContainer"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="#111111"
+                android:clipChildren="true"
+                android:clipToPadding="true">
+
+                <ImageView
+                    android:id="@+id/previewImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:adjustViewBounds="true"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Composition preview" />
+
+                <com.aftereffects.mobilestudio.ui.CompositionOverlayView
+                    android:id="@+id/overlayView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <TextView
+                    android:id="@+id/previewCompName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|start"
+                    android:layout_margin="6dp"
+                    android:background="#88000000"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:text="Comp 1"
+                    android:textColor="@color/ae_text_secondary"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:id="@+id/previewInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|end"
+                    android:layout_margin="6dp"
+                    android:background="#88000000"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:text="100%"
+                    android:textColor="@color/ae_text_secondary"
+                    android:textSize="10sp" />
+            </FrameLayout>
+
+            <!-- Transport bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:layout_marginTop="4dp"
+                android:background="@color/ae_panel"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp">
+
+                <ImageButton android:id="@+id/btnFit" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Fit" android:src="@drawable/ic_fit" />
+                <ImageButton android:id="@+id/btnCut" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Cut" android:src="@drawable/ic_cut" />
+                <ImageButton android:id="@+id/btnCopy" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Copy" android:src="@drawable/ic_copy" />
+                <ImageButton android:id="@+id/btnPaste" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Paste" android:src="@drawable/ic_paste" />
+                <ImageButton android:id="@+id/btnDelete" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Delete" android:src="@drawable/ic_delete" />
+
+                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+                <ImageButton android:id="@+id/btnPrevFrame" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Prev frame" android:src="@drawable/ic_skip_prev" />
+                <ImageButton android:id="@+id/btnPlay" style="@style/AEToolButton" android:layout_width="36dp" android:layout_height="36dp" android:contentDescription="Play" android:src="@drawable/ic_play" />
+                <ImageButton android:id="@+id/btnNextFrame" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Next frame" android:src="@drawable/ic_skip_next" />
+
+                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/txtTimecode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="00:00:00:00"
+                    android:textColor="@color/ae_text"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <View android:layout_width="10dp" android:layout_height="1dp" />
+
+                <ImageButton android:id="@+id/btnSnapshot" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Snapshot" android:src="@drawable/ic_camera" />
+                <ImageButton android:id="@+id/btnFullscreen" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Fullscreen" android:src="@drawable/ic_fullscreen" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+
+        <!-- RIGHT PANEL -->
+        <LinearLayout
+            android:id="@+id/rightPanel"
+            android:layout_width="280dp"
+            android:layout_height="match_parent"
+            android:background="@color/ae_panel"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:background="@color/ae_panel_header"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="4dp">
+
+                <TextView
+                    android:id="@+id/panelTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Effects &amp; Presets"
+                    android:textColor="@color/ae_text"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/btnClosePanel"
+                    style="@style/AEToolButton"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:contentDescription="Close panel"
+                    android:src="@drawable/ic_close" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/searchEffects"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_search"
+                android:drawableStart="@drawable/ic_zoom"
+                android:drawablePadding="6dp"
+                android:hint="@string/search_effects"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:singleLine="true"
+                android:textColor="@color/ae_text"
+                android:textColorHint="@color/ae_text_muted"
+                android:textSize="12sp" />
+
+            <ScrollView
+                android:id="@+id/effectsScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:fillViewport="true">
+
+                <LinearLayout
+                    android:id="@+id/effectsListContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingBottom="8dp" />
+            </ScrollView>
+
+            <!-- Properties panel (hidden by default) -->
+            <ScrollView
+                android:id="@+id/propertiesScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:visibility="gone"
+                android:fillViewport="true">
+                <LinearLayout
+                    android:id="@+id/propertiesContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="8dp" />
+            </ScrollView>
+        </LinearLayout>
+
+        <!-- FAR RIGHT ICON STRIP -->
+        <LinearLayout
+            android:id="@+id/rightStrip"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:background="#1B1B1B"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="8dp">
+
+            <ImageButton android:id="@+id/stripLayers" style="@style/AEToolButton" android:contentDescription="Layers" android:src="@drawable/ic_layers" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Layers" android:textColor="@color/ae_text_muted" android:textSize="8sp" />
+            <ImageButton android:id="@+id/stripEffects" style="@style/AEToolButton" android:layout_marginTop="6dp" android:contentDescription="Effects" android:src="@drawable/ic_effects" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Effects" android:textColor="@color/ae_text_muted" android:textSize="8sp" />
+            <ImageButton android:id="@+id/stripText" style="@style/AEToolButton" android:layout_marginTop="6dp" android:contentDescription="Text" android:src="@drawable/ic_text" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Text" android:textColor="@color/ae_text_muted" android:textSize="8sp" />
+            <ImageButton android:id="@+id/strip3D" style="@style/AEToolButton" android:layout_marginTop="6dp" android:contentDescription="3D" android:src="@drawable/ic_cube" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3D" android:textColor="@color/ae_text_muted" android:textSize="8sp" />
+            <ImageButton android:id="@+id/stripAudio" style="@style/AEToolButton" android:layout_marginTop="6dp" android:contentDescription="Audio" android:src="@drawable/ic_audio" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Audio" android:textColor="@color/ae_text_muted" android:textSize="8sp" />
+            <ImageButton android:id="@+id/stripColor" style="@style/AEToolButton" android:layout_marginTop="6dp" android:contentDescription="Color" android:src="@drawable/ic_color" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Color" android:textColor="@color/ae_text_muted" android:textSize="8sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/ae_border" />
+
+    <!-- BOTTOM: TIMELINE + GRAPH -->
+    <LinearLayout
+        android:id="@+id/bottomArea"
+        android:layout_width="match_parent"
+        android:layout_height="210dp"
+        android:orientation="vertical"
+        android:background="@color/ae_timeline_bg">
+
+        <!-- Timeline controls row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="28dp"
+            android:background="@color/ae_panel_header"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/btnTimelineTab"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="Timeline"
+                android:textColor="@color/ae_text"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnGraphTab"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="Graph Editor"
+                android:textColor="@color/ae_text_muted"
+                android:textSize="11sp" />
+            <TextView
+                android:id="@+id/btnMotionPathTab"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="Motion Path"
+                android:textColor="@color/ae_text_muted"
+                android:textSize="11sp" />
+
+            <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+            <ImageButton android:id="@+id/btnAddLayer" style="@style/AEToolButton" android:layout_width="28dp" android:layout_height="28dp" android:contentDescription="Add layer" android:src="@drawable/ic_add" />
+            <ImageButton android:id="@+id/btnAddKeyframe" style="@style/AEToolButton" android:layout_width="28dp" android:layout_height="28dp" android:contentDescription="Add keyframe" android:src="@drawable/ic_presets" />
+            <ImageButton android:id="@+id/btnSplitLayer" style="@style/AEToolButton" android:layout_width="28dp" android:layout_height="28dp" android:contentDescription="Split" android:src="@drawable/ic_split" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- Layer names column -->
+            <LinearLayout
+                android:layout_width="220dp"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:background="@color/ae_panel">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="24dp"
+                    android:background="@color/ae_panel_header"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="4dp">
+                    <TextView android:layout_width="22dp" android:layout_height="wrap_content" android:text="👁" android:textSize="10sp" android:gravity="center" />
+                    <TextView android:layout_width="22dp" android:layout_height="wrap_content" android:text="#" android:textColor="@color/ae_text_muted" android:textSize="10sp" android:gravity="center" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Layer Name" android:textColor="@color/ae_text_muted" android:textSize="10sp" android:paddingStart="4dp" />
+                    <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="⊙" android:textColor="@color/ae_text_muted" android:textSize="10sp" android:gravity="center" />
+                    <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="🔒" android:textSize="9sp" android:gravity="center" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:id="@+id/layerListScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+                    <LinearLayout
+                        android:id="@+id/layerListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </ScrollView>
+            </LinearLayout>
+
+            <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+
+            <!-- Timeline tracks area -->
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+
+                <com.aftereffects.mobilestudio.ui.TimelineView
+                    android:id="@+id/timelineView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@color/ae_timeline_bg" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- Graph editor area -->
+        <LinearLayout
+            android:id="@+id/graphArea"
+            android:layout_width="match_parent"
+            android:layout_height="90dp"
+            android:orientation="horizontal"
+            android:background="@color/ae_panel"
+            android:visibility="visible">
+
+            <LinearLayout
+                android:layout_width="220dp"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="6dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Graph Editor"
+                    android:textColor="@color/ae_text"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Motion Path"
+                    android:textColor="@color/ae_text_secondary"
+                    android:textSize="10sp" />
+                <TextView
+                    android:id="@+id/graphPropertyLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Position / Opacity"
+                    android:textColor="@color/ae_text_muted"
+                    android:textSize="9sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+                    <TextView android:id="@+id/btnEaseIn" android:layout_width="wrap_content" android:layout_height="24dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Ease In" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
+                    <TextView android:id="@+id/btnEaseOut" android:layout_width="wrap_content" android:layout_height="24dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Ease Out" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
+                    <TextView android:id="@+id/btnEasyEase" android:layout_width="wrap_content" android:layout_height="24dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Easy Ease" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+
+            <com.aftereffects.mobilestudio.ui.GraphEditorView
+                android:id="@+id/graphEditorView"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="#1A1A1A" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>
