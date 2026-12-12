@@ -611,7 +611,7 @@ class RenderEngine(private val context: Context) {
                 MaskMode.INTERSECT -> {
                     val maskBmp = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
                     val mc = Canvas(maskBmp)
-                    val mp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL; alpha = alpha }
+                    val mp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL; this.alpha = alpha }
                     mc.drawPath(path, mp)
                     val p2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
                     canvas.drawBitmap(maskBmp, 0f, 0f, p2)
