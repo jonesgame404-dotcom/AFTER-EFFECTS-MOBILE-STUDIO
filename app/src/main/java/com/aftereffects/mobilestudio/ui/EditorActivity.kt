@@ -2688,15 +2688,6 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         requestRender()
     }
 
-    override fun onLayerSelected(layerId: String) {
-        selectedLayerId = layerId
-        overlayView.selectedLayerId = layerId
-        rebuildLayerList()
-        refreshPropertiesPanel()
-        updateGraphEditor()
-        overlayView.invalidate()
-    }
-
     override fun onLayerMoved(layer: Layer) {
         pushUndo()
         requestRender()

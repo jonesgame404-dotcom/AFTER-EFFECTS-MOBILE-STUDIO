@@ -18,7 +18,7 @@ class TimelineView @JvmOverloads constructor(
 
     interface TimelineListener {
         fun onTimeChanged(timeMs: Long)
-        fun onLayerSelected(layerId: String)
+        fun onLayerSelected(layerId: String?)
         fun onLayerMoved(layer: Layer)
     }
 
