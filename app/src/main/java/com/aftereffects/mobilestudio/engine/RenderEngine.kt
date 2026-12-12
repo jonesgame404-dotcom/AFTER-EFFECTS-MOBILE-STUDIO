@@ -121,19 +121,19 @@ class RenderEngine(private val context: Context) {
         }
     }
 
-    private fun blendModeToXfermode(mode: BlendMode): PorterDuffXfermode? {
+    private fun blendModeToXfermode(mode: com.aftereffects.mobilestudio.model.BlendMode): PorterDuffXfermode? {
         return when (mode) {
-            BlendMode.NORMAL -> null
-            BlendMode.MULTIPLY -> PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
-            BlendMode.SCREEN -> PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-            BlendMode.ADD -> PorterDuffXfermode(PorterDuff.Mode.ADD)
-            BlendMode.DARKEN -> PorterDuffXfermode(PorterDuff.Mode.DARKEN)
-            BlendMode.LIGHTEN -> PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
-            BlendMode.OVERLAY -> PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
-            BlendMode.SOFT_LIGHT -> null // approximate as overlay fallback
-            BlendMode.HARD_LIGHT -> null
-            BlendMode.DIFFERENCE -> null
-            BlendMode.EXCLUSION -> PorterDuffXfermode(PorterDuff.Mode.XOR)
+            com.aftereffects.mobilestudio.model.BlendMode.NORMAL -> null
+            com.aftereffects.mobilestudio.model.BlendMode.MULTIPLY -> PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+            com.aftereffects.mobilestudio.model.BlendMode.SCREEN -> PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+            com.aftereffects.mobilestudio.model.BlendMode.ADD -> PorterDuffXfermode(PorterDuff.Mode.ADD)
+            com.aftereffects.mobilestudio.model.BlendMode.DARKEN -> PorterDuffXfermode(PorterDuff.Mode.DARKEN)
+            com.aftereffects.mobilestudio.model.BlendMode.LIGHTEN -> PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
+            com.aftereffects.mobilestudio.model.BlendMode.OVERLAY -> PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
+            com.aftereffects.mobilestudio.model.BlendMode.SOFT_LIGHT -> null // approximate as overlay fallback
+            com.aftereffects.mobilestudio.model.BlendMode.HARD_LIGHT -> null
+            com.aftereffects.mobilestudio.model.BlendMode.DIFFERENCE -> null
+            com.aftereffects.mobilestudio.model.BlendMode.EXCLUSION -> PorterDuffXfermode(PorterDuff.Mode.XOR)
         }
     }
 
@@ -596,7 +596,7 @@ class RenderEngine(private val context: Context) {
                     // keep only inside path: draw mask as DST_IN
                     val maskBmp = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
                     val mc = Canvas(maskBmp)
-                    mc.drawPath(path, paint.apply { color = Color.WHITE; style = Paint.Style.FILL; alpha = alpha })
+                    mc.drawPath(path, paint.apply { color = Color.WHITE; style = Paint.Style.FILL; this.alpha = alpha })
                     val p2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
                     canvas.drawBitmap(maskBmp, 0f, 0f, p2)
                     maskBmp.recycle()

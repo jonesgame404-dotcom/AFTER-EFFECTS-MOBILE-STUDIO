@@ -39,7 +39,7 @@ data class Vec3(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f) {
 }
 
 data class Keyframe(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var timeMs: Long = 0L,
     var value: Float = 0f,
     // For 2D/3D properties we store components separately as parallel tracks
@@ -71,7 +71,7 @@ enum class PropertyType {
 }
 
 data class PropertyTrack(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var propertyType: PropertyType = PropertyType.OPACITY,
     var effectId: String? = null,
     var paramName: String? = null,
@@ -111,7 +111,7 @@ data class MaskVertex(
 )
 
 data class Mask(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var name: String = "Mask",
     var mode: MaskMode = MaskMode.ADD,
     var vertices: MutableList<MaskVertex> = mutableListOf(),
@@ -124,7 +124,7 @@ data class Mask(
 )
 
 data class MaskPathKeyframe(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var timeMs: Long = 0L,
     var vertices: MutableList<MaskVertex> = mutableListOf()
 )
@@ -146,7 +146,7 @@ data class EffectParam(
 enum class ParamType { FLOAT, COLOR, BOOL, POINT, ANGLE, OPTION }
 
 data class EffectInstance(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var type: EffectType = EffectType.GAUSSIAN_BLUR,
     var name: String = "",
     var enabled: Boolean = true,
@@ -232,7 +232,7 @@ data class ShapeData(
 enum class ShapeKind { RECTANGLE, ROUNDED_RECTANGLE, ELLIPSE, POLYGON, STAR, PATH }
 
 data class Layer(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var name: String = "Layer",
     var type: LayerType = LayerType.SOLID,
     var visible: Boolean = true,
@@ -299,7 +299,7 @@ data class Layer(
 }
 
 data class PuppetPin(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var x: Float = 0f,
     var y: Float = 0f,
     var type: PuppetPinType = PuppetPinType.POSITION
@@ -308,7 +308,7 @@ data class PuppetPin(
 enum class PuppetPinType { POSITION, STARCH, OVERLAP }
 
 data class Composition(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var name: String = "Comp 1",
     var width: Int = 1920,
     var height: Int = 1080,
@@ -328,7 +328,7 @@ data class Composition(
 }
 
 data class Marker(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var timeMs: Long = 0L,
     var name: String = "Marker",
     var comment: String = "",
@@ -336,7 +336,7 @@ data class Marker(
 )
 
 data class Project(
-    val id: String = UUID.randomUUID().toString(),
+    var id: String = UUID.randomUUID().toString(),
     var name: String = "Untitled Project",
     var createdAt: Long = System.currentTimeMillis(),
     var modifiedAt: Long = System.currentTimeMillis(),

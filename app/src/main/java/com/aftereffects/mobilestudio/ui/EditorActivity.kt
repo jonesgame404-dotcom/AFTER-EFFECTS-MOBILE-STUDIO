@@ -2462,13 +2462,13 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
                 val exportComp = comp.copy(durationMs = (durSec * 1000).toLong().coerceAtLeast(1000L))
                 // copy layers into a temp comp to honor duration
                 val settings = ExportSettings(width=w, height=h, fps=fps, bitrateMbps=bitrate, format=ExportFormat.MP4, codec=codec, endMs = exportComp.durationMs)
-                startExport(settings)
+                startExport(settings, exportComp)
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun startExport(settings: ExportSettings) {
+    private fun startExport(settings: ExportSettings, exportComp: Composition = comp) {
         val outDir = ProjectStore.exportsDir(this)
         val name = "${project.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")}_${System.currentTimeMillis()}.${settings.format.ext}"
         val outFile = File(outDir, name)
@@ -2494,7 +2494,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         }
 
         Thread {
-            engine.export(comp, outFile, settings) { progress ->
+            engine.export(exportComp, outFile, settings) { progress ->
                 handler.post {
                     when (progress) {
                         is ExportProgress.Running -> {

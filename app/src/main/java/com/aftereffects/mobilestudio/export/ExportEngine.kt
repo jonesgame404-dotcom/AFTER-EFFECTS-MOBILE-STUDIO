@@ -81,7 +81,7 @@ class ExportEngine(private val context: Context) {
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
 
-            encoder = try {
+            val enc: MediaCodec = try {
                 MediaCodec.createEncoderByType(mime).also {
                     it.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 }
@@ -96,36 +96,37 @@ class ExportEngine(private val context: Context) {
                     it.configure(fallback, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 }
             }
-
-            encoder.start()
+            encoder = enc
+            enc.start()
 
             if (outputFile.exists()) outputFile.delete()
             outputFile.parentFile?.mkdirs()
-            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val mx = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = mx
 
             val bufferInfo = MediaCodec.BufferInfo()
 
             fun drain(endOfStream: Boolean) {
                 val timeoutUs = if (endOfStream) 10000L else 0L
                 loop@ while (true) {
-                    val status = encoder!!.dequeueOutputBuffer(bufferInfo, timeoutUs)
+                    val status = enc.dequeueOutputBuffer(bufferInfo, timeoutUs)
                     when {
                         status == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) break@loop
                         status == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (!muxerStarted) {
-                                videoTrackIndex = muxer!!.addTrack(encoder!!.outputFormat)
-                                muxer!!.start()
+                                videoTrackIndex = mx.addTrack(enc.outputFormat)
+                                mx.start()
                                 muxerStarted = true
                             }
                         }
                         status >= 0 -> {
-                            val encodedData = encoder!!.getOutputBuffer(status)
+                            val encodedData = enc.getOutputBuffer(status)
                             if (encodedData != null && bufferInfo.size > 0 && muxerStarted) {
                                 encodedData.position(bufferInfo.offset)
                                 encodedData.limit(bufferInfo.offset + bufferInfo.size)
-                                muxer!!.writeSampleData(videoTrackIndex, encodedData, bufferInfo)
+                                mx.writeSampleData(videoTrackIndex, encodedData, bufferInfo)
                             }
-                            encoder!!.releaseOutputBuffer(status, false)
+                            enc.releaseOutputBuffer(status, false)
                             if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break@loop
                         }
                         else -> if (!endOfStream) break@loop
@@ -136,12 +137,12 @@ class ExportEngine(private val context: Context) {
             for (i in 0 until totalFrames) {
                 if (cancelled) {
                     onProgress(ExportProgress.Cancelled())
-                    try { queueEndOfStream(encoder, 10000) } catch (_: Throwable) {}
+                    try { queueEndOfStream(enc, 10000) } catch (_: Throwable) {}
                     try { drain(true) } catch (_: Throwable) {}
-                    try { encoder.stop() } catch (_: Throwable) {}
-                    try { if (muxerStarted) muxer.stop() } catch (_: Throwable) {}
-                    try { encoder.release() } catch (_: Throwable) {}
-                    try { muxer.release() } catch (_: Throwable) {}
+                    try { enc.stop() } catch (_: Throwable) {}
+                    try { if (muxerStarted) mx.stop() } catch (_: Throwable) {}
+                    try { enc.release() } catch (_: Throwable) {}
+                    try { mx.release() } catch (_: Throwable) {}
                     renderer.release()
                     try { outputFile.delete() } catch (_: Throwable) {}
                     return
@@ -156,7 +157,7 @@ class ExportEngine(private val context: Context) {
                 }
 
                 fun queueFrame(idx: Int) {
-                    val image = encoder.getInputImage(idx)
+                    val image = enc.getInputImage(idx)
                     val ptsUs = i * 1_000_000L / fps
                     if (image != null) {
                         val iw = image.width
@@ -164,21 +165,21 @@ class ExportEngine(private val context: Context) {
                         val frameForImage = if (scaled.width == iw && scaled.height == ih) scaled else Bitmap.createScaledBitmap(scaled, iw, ih, true)
                         writeBitmapToYuvImage(frameForImage, image)
                         if (frameForImage !== scaled && !frameForImage.isRecycled) frameForImage.recycle()
-                        encoder.queueInputBuffer(idx, 0, frameByteSize(iw, ih), ptsUs, 0)
+                        enc.queueInputBuffer(idx, 0, frameByteSize(iw, ih), ptsUs, 0)
                     } else {
-                        val buf = encoder.getInputBuffer(idx)
+                        val buf = enc.getInputBuffer(idx)
                         buf?.clear()
                         if (buf != null) writeBitmapToNv12Buffer(scaled, width, height, buf)
-                        encoder.queueInputBuffer(idx, 0, frameByteSize(width, height), ptsUs, 0)
+                        enc.queueInputBuffer(idx, 0, frameByteSize(width, height), ptsUs, 0)
                     }
                 }
 
-                val inputIndex = encoder.dequeueInputBuffer(20000L)
+                val inputIndex = enc.dequeueInputBuffer(20000L)
                 if (inputIndex >= 0) {
                     queueFrame(inputIndex)
                 } else {
                     drain(false)
-                    val retry = encoder.dequeueInputBuffer(20000L)
+                    val retry = enc.dequeueInputBuffer(20000L)
                     if (retry >= 0) queueFrame(retry)
                 }
 
@@ -191,13 +192,13 @@ class ExportEngine(private val context: Context) {
                 if (!frameBitmap.isRecycled) frameBitmap.recycle()
             }
 
-            queueEndOfStream(encoder, 20000)
+            queueEndOfStream(enc, 20000)
             drain(true)
 
-            try { encoder.stop() } catch (_: Throwable) {}
-            try { if (muxerStarted) muxer.stop() } catch (_: Throwable) {}
-            try { encoder.release() } catch (_: Throwable) {}
-            try { muxer.release() } catch (_: Throwable) {}
+            try { enc.stop() } catch (_: Throwable) {}
+            try { if (muxerStarted) mx.stop() } catch (_: Throwable) {}
+            try { enc.release() } catch (_: Throwable) {}
+            try { mx.release() } catch (_: Throwable) {}
             renderer.release()
 
             if (cancelled) {
