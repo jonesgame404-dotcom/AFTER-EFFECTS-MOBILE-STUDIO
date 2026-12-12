@@ -4,12 +4,17 @@ on:
   push:
     branches:
       - "arena/a6723eca-after-effects-mobile-studio"
+    paths-ignore:
+      - "build-logs/**"
+      - "README.md"
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -35,16 +40,49 @@ jobs:
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Build debug APK
+        id: build
         run: |
           export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
-          gradle assembleDebug --stacktrace
+          set +e
+          gradle assembleDebug --stacktrace 2>&1 | tee build-output.txt
+          STATUS=${PIPESTATUS[0]}
+          echo "status=$STATUS" >> $GITHUB_OUTPUT
+          tail -120 build-output.txt
+          exit $STATUS
+
+      - name: Upload build log on failure
+        if: failure()
+        run: |
+          mkdir -p build-logs
+          tail -400 build-output.txt > build-logs/build-output.txt || true
+          git config user.email "arena-bot@arena.ai"
+          git config user.name "Arena Bot"
+          git add build-logs/build-output.txt
+          git commit -m "Add build log [skip ci]" || true
+          git pull --rebase origin arena/a6723eca-after-effects-mobile-studio || true
+          git push origin HEAD:arena/a6723eca-after-effects-mobile-studio || true
 
       - name: List APK
+        if: success()
         run: ls -lh app/build/outputs/apk/debug/
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: after-effects-mobile-studio-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Commit APK to build-logs
+        if: success()
+        run: |
+          mkdir -p build-logs
+          cp app/build/outputs/apk/debug/*.apk build-logs/
+          ls -lh build-logs/
+          git config user.email "arena-bot@arena.ai"
+          git config user.name "Arena Bot"
+          git add -f build-logs/*.apk
+          git commit -m "Add built APK [skip ci]" || true
+          git pull --rebase origin arena/a6723eca-after-effects-mobile-studio || true
+          git push origin HEAD:arena/a6723eca-after-effects-mobile-studio || true
