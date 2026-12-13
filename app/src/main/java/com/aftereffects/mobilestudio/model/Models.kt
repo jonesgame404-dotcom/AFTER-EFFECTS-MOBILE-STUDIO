@@ -322,7 +322,9 @@ data class Composition(
     var currentTimeMs: Long = 0L,
     var workAreaStartMs: Long = 0L,
     var workAreaEndMs: Long = 15000L,
-    var markers: MutableList<Marker> = mutableListOf()
+    var markers: MutableList<Marker> = mutableListOf(),
+    var activeCameraLayerId: String? = null,
+    var viewMode: String = "default" // default, active_camera, camera:<id>, front, top, left, right, back, custom_camera
 ) {
     fun frameDurationMs(): Long = (1000f / fps.coerceAtLeast(1)).toLong().coerceAtLeast(1)
     fun totalFrames(): Long = (durationMs / frameDurationMs().toFloat()).toLong()
@@ -391,7 +393,11 @@ data class CameraData(
     var panY: Float = 1f,
     var depthOfField: Boolean = false,
     var focusDistance: Float = 8f,
-    var aperture: Float = 2.8f
+    var aperture: Float = 2.8f,
+    var zoom: Float = 100f,
+    var pointOfInterestX: Float = 960f,
+    var pointOfInterestY: Float = 540f,
+    var pointOfInterestZ: Float = 0f
 )
 
 data class LightData(

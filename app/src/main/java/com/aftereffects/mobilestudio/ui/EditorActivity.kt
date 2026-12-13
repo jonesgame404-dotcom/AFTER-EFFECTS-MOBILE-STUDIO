@@ -54,6 +54,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     private lateinit var searchEffects: EditText
     private lateinit var previewCompName: TextView
     private lateinit var previewInfo: TextView
+    private lateinit var btnCameraViewSelect: TextView
 
     private lateinit var project: Project
     private lateinit var comp: Composition
@@ -224,6 +225,8 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         searchEffects = findViewById(R.id.searchEffects)
         previewCompName = findViewById(R.id.previewCompName)
         previewInfo = findViewById(R.id.previewInfo)
+        btnCameraViewSelect = findViewById(R.id.btnCameraViewSelect)
+        btnCameraViewSelect.setOnClickListener { showCameraViewMenu() }
 
         overlayView.listener = this
         timelineView.listener = this
@@ -679,6 +682,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     // ------------------ Rendering ------------------
 
     fun refreshAll() {
+        updateCameraViewLabel()
         previewCompName.text = comp.name
         findViewById<TextView>(R.id.btnResolution).text = "${comp.height}P"
         findViewById<TextView>(R.id.btnFps).text = "${comp.fps} FPS"
@@ -891,6 +895,24 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     private fun getSelectedLayer(): Layer? = comp.layers.find { it.id == selectedLayerId }
 
     private fun showLayerOptions(layer: Layer) {
+        if (layer.type == LayerType.CAMERA) {
+            val items = arrayOf("Jump to Camera View", "Camera Settings", "Transform Camera", "Duplicate Camera", "Rename Camera", "Delete Camera")
+            AlertDialog.Builder(this)
+                .setTitle(layer.name)
+                .setItems(items) { _, which ->
+                    when (which) {
+                        0 -> jumpToCameraView(layer)
+                        1 -> { selectedLayerId = layer.id; overlayView.selectedLayerId = layer.id; rebuildLayerList(); showCameraSettingsPanel(layer) }
+                        2 -> { selectedLayerId = layer.id; overlayView.selectedLayerId = layer.id; rebuildLayerList(); refreshPropertiesPanel(); selectTool(ToolType.SELECT); Toast.makeText(this, "Use transform/position/rotation controls to adjust camera.", Toast.LENGTH_SHORT).show() }
+                        3 -> { duplicateLayer(layer) }
+                        4 -> renameLayer(layer)
+                        5 -> { pushUndo(); comp.layers.removeAll { it.id == layer.id }; if (selectedLayerId == layer.id) selectedLayerId = null; if (comp.activeCameraLayerId == layer.id) { comp.activeCameraLayerId = null; comp.viewMode = "default" }; refreshAll() }
+                    }
+                }
+                .show()
+            return
+        }
+
         val items = arrayOf("Rename", "Duplicate", "Delete", "Split at playhead", "Bring to Front", "Send to Back", "Pre-compose (merge name)", "Toggle 3D Layer", "Toggle Motion Blur")
         AlertDialog.Builder(this)
             .setTitle(layer.name)
@@ -908,6 +930,158 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
                 }
             }
             .show()
+    }
+
+    private fun jumpToCameraView(layer: Layer) {
+        if (layer.type != LayerType.CAMERA) return
+        comp.activeCameraLayerId = layer.id
+        comp.viewMode = "camera:${layer.id}"
+        selectedLayerId = layer.id
+        overlayView.selectedLayerId = layer.id
+        rebuildLayerList()
+        refreshPropertiesPanel()
+        updateCameraViewLabel()
+        requestRender()
+        Toast.makeText(this, "Jumped to ${layer.name}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showCameraViewMenu() {
+        val cameras = comp.layers.filter { it.type == LayerType.CAMERA }
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+
+        labels.add("Default View")
+        actions.add {
+            comp.viewMode = "default"
+            comp.activeCameraLayerId = null
+            updateCameraViewLabel(); requestRender()
+        }
+
+        labels.add("Active Camera")
+        actions.add {
+            val cam = cameras.find { it.id == comp.activeCameraLayerId } ?: cameras.firstOrNull()
+            if (cam != null) {
+                jumpToCameraView(cam)
+            } else {
+                Toast.makeText(this, "No camera layer in composition. Add a camera first.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        for (cam in cameras) {
+            labels.add(cam.name)
+            actions.add { jumpToCameraView(cam) }
+        }
+
+        labels.add("Custom Camera...")
+        actions.add {
+            val cam = cameras.find { it.id == comp.activeCameraLayerId } ?: cameras.firstOrNull()
+            if (cam != null) {
+                showCameraSettingsPanel(cam)
+            } else {
+                createCameraLayer()
+                val newCam = comp.layers.find { it.type == LayerType.CAMERA }
+                if (newCam != null) { showCameraSettingsPanel(newCam) }
+            }
+        }
+
+        labels.add("Front View"); actions.add { comp.viewMode = "front"; comp.activeCameraLayerId = null; updateCameraViewLabel(); requestRender() }
+        labels.add("Top View"); actions.add { comp.viewMode = "top"; comp.activeCameraLayerId = null; updateCameraViewLabel(); requestRender() }
+        labels.add("Left View"); actions.add { comp.viewMode = "left"; comp.activeCameraLayerId = null; updateCameraViewLabel(); requestRender() }
+        labels.add("Right View"); actions.add { comp.viewMode = "right"; comp.activeCameraLayerId = null; updateCameraViewLabel(); requestRender() }
+        labels.add("Back View"); actions.add { comp.viewMode = "back"; comp.activeCameraLayerId = null; updateCameraViewLabel(); requestRender() }
+
+        AlertDialog.Builder(this)
+            .setTitle("Camera View")
+            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+            .show()
+    }
+
+    fun updateCameraViewLabel() {
+        if (!::btnCameraViewSelect.isInitialized) return
+        val mode = comp.viewMode ?: "default"
+        val label = when {
+            mode == "default" -> "Default View"
+            mode == "front" -> "Front View"
+            mode == "top" -> "Top View"
+            mode == "left" -> "Left View"
+            mode == "right" -> "Right View"
+            mode == "back" -> "Back View"
+            mode.startsWith("camera:") -> {
+                val id = mode.removePrefix("camera:")
+                val cam = comp.layers.find { it.id == id && it.type == LayerType.CAMERA }
+                cam?.name ?: "Camera View"
+            }
+            mode == "active_camera" -> {
+                val cam = comp.layers.find { it.id == comp.activeCameraLayerId && it.type == LayerType.CAMERA }
+                cam?.name ?: "Active Camera"
+            }
+            else -> "Default View"
+        }
+        btnCameraViewSelect.text = "$label ▾"
+    }
+
+    private fun showCameraSettingsPanel(layer: Layer) {
+        panelTitle.text = "Camera Settings"
+        searchEffects.visibility = View.GONE
+        effectsScroll.visibility = View.GONE
+        propertiesScroll.visibility = View.VISIBLE
+        propertiesContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        fun dp(v:Int)=(v*density).toInt()
+
+        fun addSlider(label: String, min: Float, max: Float, initial: Float, onChange: (Float) -> Unit) {
+            val tv = TextView(this).apply { text = "$label: ${"%.1f".format(initial)}"; setTextColor(Color.parseColor("#CCCCCC")); textSize = 11f; setPadding(0, dp(8), 0, dp(2)) }
+            val sb = SeekBar(this)
+            sb.max = 1000
+            sb.progress = (((initial - min) / (max - min)).coerceIn(0f,1f) * 1000).toInt()
+            sb.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { if (!fromUser) return; val v = min + (max-min) * (progress/1000f); tv.text = "$label: ${"%.1f".format(v)}"; onChange(v); requestRender() }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) { pushUndo() }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { requestRender() }
+            })
+            propertiesContainer.addView(tv); propertiesContainer.addView(sb)
+        }
+
+        val cam = layer.cameraData ?: com.aftereffects.mobilestudio.model.CameraData().also { layer.cameraData = it }
+        addSlider("Zoom", 10f, 400f, cam.zoom) { v -> cam.zoom = v }
+        addSlider("Camera Position X", -2000f, 2000f, layer.transform.positionX) { v -> layer.transform.positionX = v }
+        addSlider("Camera Position Y", -2000f, 2000f, layer.transform.positionY) { v -> layer.transform.positionY = v }
+        addSlider("Camera Position Z", -2000f, 2000f, layer.transform.positionZ) { v -> layer.transform.positionZ = v }
+        addSlider("Rotation X", -180f, 180f, layer.transform.rotationX) { v -> layer.transform.rotationX = v }
+        addSlider("Rotation Y", -180f, 180f, layer.transform.rotationY) { v -> layer.transform.rotationY = v }
+        addSlider("Rotation Z", -180f, 180f, layer.transform.rotationZ) { v -> layer.transform.rotationZ = v }
+        addSlider("Focus Distance", 0f, 2000f, cam.focusDistance) { v -> cam.focusDistance = v }
+        addSlider("Depth of Field Blur", 0f, 100f, cam.aperture) { v -> cam.aperture = v }
+        addSlider("Point of Interest X", -2000f, 4000f, cam.pointOfInterestX) { v -> cam.pointOfInterestX = v }
+        addSlider("Point of Interest Y", -2000f, 4000f, cam.pointOfInterestY) { v -> cam.pointOfInterestY = v }
+        addSlider("Point of Interest Z", -2000f, 2000f, cam.pointOfInterestZ) { v -> cam.pointOfInterestZ = v }
+
+        val dofBtn = TextView(this).apply {
+            text = if (cam.depthOfField) "Depth of Field: ON" else "Depth of Field: OFF"
+            setTextColor(Color.WHITE); textSize = 12f; setPadding(dp(12),dp(10),dp(12),dp(10))
+            setBackgroundResource(R.drawable.bg_button_dark)
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); lp.topMargin = dp(8); layoutParams = lp
+            setOnClickListener { pushUndo(); cam.depthOfField = !cam.depthOfField; text = if (cam.depthOfField) "Depth of Field: ON" else "Depth of Field: OFF"; requestRender() }
+        }
+        propertiesContainer.addView(dofBtn)
+
+        val jumpBtn = TextView(this).apply {
+            text = "Jump to Camera View"
+            setTextColor(Color.WHITE); textSize = 13f; setPadding(dp(12),dp(12),dp(12),dp(12))
+            setBackgroundResource(R.drawable.bg_button_accent)
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); lp.topMargin = dp(12); layoutParams = lp
+            setOnClickListener { jumpToCameraView(layer) }
+        }
+        propertiesContainer.addView(jumpBtn)
+
+        val defBtn = TextView(this).apply {
+            text = "Return to Default View"
+            setTextColor(Color.parseColor("#DDDDDD")); textSize = 12f; setPadding(dp(12),dp(10),dp(12),dp(10))
+            setBackgroundResource(R.drawable.bg_button_dark)
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); lp.topMargin = dp(8); layoutParams = lp
+            setOnClickListener { comp.viewMode = "default"; comp.activeCameraLayerId = null; updateCameraViewLabel(); requestRender(); Toast.makeText(this@EditorActivity, "Default view", Toast.LENGTH_SHORT).show() }
+        }
+        propertiesContainer.addView(defBtn)
     }
 
     private fun renameLayer(layer: Layer) {

@@ -46,12 +46,22 @@ class RenderEngine(private val context: Context) {
         canvas.save()
         canvas.scale(previewScale, previewScale)
 
+        // Camera view transform (real view switching)
+        val activeCam = resolveActiveCamera(comp, timeMs)
+        if (activeCam != null) {
+            applyCameraView(canvas, comp, activeCam, timeMs)
+        } else {
+            applyNamedView(canvas, comp)
+        }
+
         // Draw layers from bottom to top (end of list is top in our model? We'll define: index 0 = top)
         // AE renders top layer first in list as topmost visually. So iterate reversed.
         val layers = comp.layers.asReversed()
         for (layer in layers) {
             if (!layer.activeAt(timeMs)) continue
             if (isSoloActive(comp) && !layer.solo) continue
+            // Don't render the active camera as a visible object in camera view
+            if (activeCam != null && layer.id == activeCam.id) continue
             try {
                 drawLayer(canvas, comp, layer, timeMs)
             } catch (_: Throwable) {
@@ -61,6 +71,90 @@ class RenderEngine(private val context: Context) {
 
         canvas.restore()
         return bmp
+    }
+
+    private fun resolveActiveCamera(comp: Composition, timeMs: Long): Layer? {
+        val mode = comp.viewMode ?: "default"
+        if (mode == "default" || mode == "front" || mode == "top" || mode == "left" || mode == "right" || mode == "back") return null
+        val camId = when {
+            mode.startsWith("camera:") -> mode.removePrefix("camera:")
+            mode == "active_camera" -> comp.activeCameraLayerId
+            else -> comp.activeCameraLayerId
+        }
+        if (camId.isNullOrBlank()) {
+            // fallback to first camera
+            return comp.layers.find { it.type == LayerType.CAMERA && it.activeAt(timeMs) }
+                ?: comp.layers.find { it.type == LayerType.CAMERA }
+        }
+        return comp.layers.find { it.id == camId && it.type == LayerType.CAMERA }
+            ?: comp.layers.find { it.type == LayerType.CAMERA && it.activeAt(timeMs) }
+    }
+
+    private fun applyCameraView(canvas: Canvas, comp: Composition, camLayer: Layer, timeMs: Long) {
+        val t = KeyframeEngine.evaluateTransform(camLayer, timeMs)
+        val cam = camLayer.cameraData
+        val zoom = ((cam?.zoom ?: 100f) / 100f).coerceIn(0.05f, 20f)
+        val cx = comp.width / 2f
+        val cy = comp.height / 2f
+
+        // Move to comp center, apply camera zoom/rotation, then move by inverse camera position
+        canvas.translate(cx, cy)
+        canvas.scale(zoom, zoom)
+        // Apply camera rotation (inverse for view)
+        val rotZ = t.rotationZ + t.rotation
+        if (abs(rotZ) > 0.001f) canvas.rotate(-rotZ)
+        // For 2D compositor, X/Y rotation create a subtle perspective-like skew approximation
+        val rx = t.rotationX
+        val ry = t.rotationY
+        if (abs(ry) > 0.001f) {
+            val skewX = tan(Math.toRadians(ry.toDouble())).toFloat().coerceIn(-2f, 2f)
+            canvas.skew(skewX, 0f)
+        }
+        if (abs(rx) > 0.001f) {
+            val skewY = tan(Math.toRadians(-rx.toDouble())).toFloat().coerceIn(-2f, 2f)
+            canvas.skew(0f, skewY)
+        }
+        // Camera position: move world opposite to camera
+        canvas.translate(-t.positionX, -t.positionY)
+        // Point of interest offset (subtle pan toward POI)
+        val poiX = cam?.pointOfInterestX ?: cx
+        val poiY = cam?.pointOfInterestY ?: cy
+        val poiOffsetX = (cx - poiX) * 0.1f
+        val poiOffsetY = (cy - poiY) * 0.1f
+        canvas.translate(poiOffsetX, poiOffsetY)
+        canvas.translate(-cx, -cy)
+    }
+
+    private fun applyNamedView(canvas: Canvas, comp: Composition) {
+        val mode = comp.viewMode ?: "default"
+        val cx = comp.width / 2f
+        val cy = comp.height / 2f
+        when (mode) {
+            "front", "default" -> { /* identity */ }
+            "back" -> {
+                canvas.translate(cx, cy)
+                canvas.scale(-1f, 1f)
+                canvas.translate(-cx, -cy)
+            }
+            "left" -> {
+                canvas.translate(cx, cy)
+                canvas.skew(-0.35f, 0f)
+                canvas.scale(0.85f, 1f)
+                canvas.translate(-cx, -cy)
+            }
+            "right" -> {
+                canvas.translate(cx, cy)
+                canvas.skew(0.35f, 0f)
+                canvas.scale(0.85f, 1f)
+                canvas.translate(-cx, -cy)
+            }
+            "top" -> {
+                canvas.translate(cx, cy)
+                canvas.skew(0f, -0.35f)
+                canvas.scale(1f, 0.85f)
+                canvas.translate(-cx, -cy)
+            }
+        }
     }
 
     private fun isSoloActive(comp: Composition): Boolean = comp.layers.any { it.solo }
