@@ -16,18 +16,18 @@ Calculating task graph as no cached configuration is available for tasks: assemb
 > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
 > Task :app:generateDebugBuildConfig
 > Task :app:generateDebugResValues
-> Task :app:createDebugCompatibleScreenManifests
 > Task :app:generateDebugResources
 > Task :app:mapDebugSourceSetPaths
-> Task :app:checkDebugAarMetadata
 > Task :app:dataBindingMergeDependencyArtifactsDebug
+> Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug
+> Task :app:checkDebugAarMetadata
 > Task :app:javaPreCompileDebug
 > Task :app:mergeDebugShaders
 > Task :app:compileDebugShaders NO-SOURCE
 > Task :app:generateDebugAssets UP-TO-DATE
-> Task :app:processDebugMainManifest
 > Task :app:mergeDebugAssets
+> Task :app:processDebugMainManifest
 > Task :app:compressDebugAssets
 > Task :app:desugarDebugFileDependencies
 > Task :app:processDebugManifest
@@ -36,23 +36,21 @@ Calculating task graph as no cached configuration is available for tasks: assemb
 > Task :app:mergeDebugStartupProfile
 > Task :app:mergeDebugJniLibFolders
 > Task :app:parseDebugLocalResources
+> Task :app:checkDebugDuplicateClasses
+> Task :app:validateSigningDebug
 > Task :app:mergeDebugNativeLibs NO-SOURCE
 > Task :app:stripDebugDebugSymbols NO-SOURCE
 > Task :app:writeDebugAppMetadata
-> Task :app:checkDebugDuplicateClasses
 > Task :app:writeDebugSigningConfigVersions
 > Task :app:mergeDebugResources
-> Task :app:validateSigningDebug
-> Task :app:mergeLibDexDebug
-> Task :app:processDebugResources
-> Task :app:dataBindingGenBaseClassesDebug
 > Task :app:mergeExtDexDebug
-
-> Task :app:compileDebugKotlin FAILED
+> Task :app:mergeLibDexDebug
+> Task :app:dataBindingGenBaseClassesDebug
+> Task :app:processDebugResources
+> Task :app:compileDebugKotlin
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:368:81 Unresolved reference: @onDrag
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:369:35 Unresolved reference: @onDrag
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:370:47 Unresolved reference: @onDrag
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:444:34 Unresolved reference: propertyGraph
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:782:55 Unresolved reference: zoom
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:782:72 Unresolved reference: zoom
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:783:54 Type mismatch: inferred type is Boolean but Float was expected
@@ -64,8 +62,9 @@ e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STU
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:855:119 Unresolved reference: modifiedAt
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:1018:84 Unresolved reference: property
 e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:1057:57 Unresolved reference: property
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:1219:38 Unresolved reference: propertyGraph
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1797149211925.json
+
+> Task :app:compileDebugKotlin FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1797149458897.json
 
 FAILURE: Build failed with an exception.
 
@@ -274,6 +273,6 @@ Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilat
 	... 2 more
 
 
-BUILD FAILED in 1m 39s
+BUILD FAILED in 2m 30s
 31 actionable tasks: 31 executed
 Configuration cache entry stored.
