@@ -67,9 +67,16 @@ class GraphEditorView @JvmOverloads constructor(
             PropertyType.OPACITY -> "Opacity"
             PropertyType.POSITION_X -> "Position X"
             PropertyType.POSITION_Y -> "Position Y"
+            PropertyType.POSITION_Z -> "Position Z"
             PropertyType.SCALE_X -> "Scale X"
             PropertyType.SCALE_Y -> "Scale Y"
+            PropertyType.SCALE_Z -> "Scale Z"
             PropertyType.ROTATION -> "Rotation"
+            PropertyType.ROTATION_X -> "Rotation X"
+            PropertyType.ROTATION_Y -> "Rotation Y"
+            PropertyType.ROTATION_Z -> "Rotation Z"
+            PropertyType.ANCHOR_X -> "Anchor X"
+            PropertyType.ANCHOR_Y -> "Anchor Y"
             else -> propertyType.name
         }
         canvas.drawText(label, padL + 6f, padT + 12f, labelPaint)
@@ -130,9 +137,16 @@ class GraphEditorView @JvmOverloads constructor(
             PropertyType.OPACITY -> layer.transform.opacity
             PropertyType.POSITION_X -> layer.transform.positionX
             PropertyType.POSITION_Y -> layer.transform.positionY
+            PropertyType.POSITION_Z -> layer.transform.positionZ
             PropertyType.SCALE_X -> layer.transform.scaleX
             PropertyType.SCALE_Y -> layer.transform.scaleY
+            PropertyType.SCALE_Z -> layer.transform.scaleZ
             PropertyType.ROTATION -> layer.transform.rotation
+            PropertyType.ROTATION_X -> layer.transform.rotationX
+            PropertyType.ROTATION_Y -> layer.transform.rotationY
+            PropertyType.ROTATION_Z -> layer.transform.rotationZ
+            PropertyType.ANCHOR_X -> layer.transform.anchorX
+            PropertyType.ANCHOR_Y -> layer.transform.anchorY
             else -> 0f
         }
     }

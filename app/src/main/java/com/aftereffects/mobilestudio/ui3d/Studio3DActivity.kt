@@ -1,0 +1,1352 @@
+package com.aftereffects.mobilestudio.ui3d
+
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import com.aftereffects.mobilestudio.R
+import com.aftereffects.mobilestudio.engine.*
+import com.aftereffects.mobilestudio.model.*
+import com.aftereffects.mobilestudio.ui.GraphEditorView
+import com.aftereffects.mobilestudio.ui.TimelineView
+import com.google.gson.Gson
+import java.io.File
+import java.util.UUID
+import kotlin.math.roundToInt
+
+class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
+
+    private lateinit var glViewport: GLViewportView
+    private lateinit var scene: Scene3DState
+    private lateinit var timeline: TimelineView
+    private lateinit var graph: GraphEditorView
+    private lateinit var layersContainer: LinearLayout
+    private lateinit var modelGridContainer: LinearLayout
+    private lateinit var propsContainer: LinearLayout
+    private lateinit var timeText: TextView
+
+    private lateinit var project: Project
+    private lateinit var comp: Composition
+    private val gson = Gson()
+
+    private var isPlaying = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var selectedObjectId: String? = null
+    private var gizmoMode: String = "move" // move, rotate, scale
+    private var autoKeyEnabled: Boolean = true
+
+    private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+            import3DModel(uri)
+        }
+    }
+
+    private val textureLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+            val layer = getSelectedLayer() ?: return@registerForActivityResult
+            val mat = layer.modelData ?: Model3DData().also { layer.modelData = it }
+            mat.texturePath = uri.toString()
+            Toast.makeText(this, "Texture applied", Toast.LENGTH_SHORT).show()
+            buildPropertiesPanel()
+        }
+    }
+
+    private val undoStack = ArrayDeque<String>()
+    private val redoStack = ArrayDeque<String>()
+    private var isRestoringState = false
+
+    private fun pushUndoState() {
+        if (isRestoringState) return
+        try {
+            undoStack.addLast(gson.toJson(project))
+            if (undoStack.size > 40) undoStack.removeFirst()
+            redoStack.clear()
+        } catch (_: Throwable) {}
+    }
+
+    private fun restoreState(json: String) {
+        try {
+            isRestoringState = true
+            val restored = gson.fromJson(json, Project::class.java) ?: return
+            project = restored
+            comp = project.activeComp() ?: project.compositions.firstOrNull() ?: return
+            project.activeCompositionId = comp.id
+            rebuildSceneFromComp()
+            buildLayersList()
+            buildPropertiesPanel()
+            glViewport.requestRender()
+        } catch (_: Throwable) {
+        } finally {
+            isRestoringState = false
+        }
+    }
+
+    private fun undo() {
+        val state = undoStack.removeLastOrNull() ?: run { Toast.makeText(this, "Nothing to undo", Toast.LENGTH_SHORT).show(); return }
+        redoStack.addLast(gson.toJson(project))
+        restoreState(state)
+    }
+
+    private fun redo() {
+        val state = redoStack.removeLastOrNull() ?: run { Toast.makeText(this, "Nothing to redo", Toast.LENGTH_SHORT).show(); return }
+        undoStack.addLast(gson.toJson(project))
+        restoreState(state)
+    }
+
+    private val playRunnable = object : Runnable {
+        override fun run() {
+            if (!isPlaying) return
+            comp.currentTimeMs += comp.frameDurationMs()
+            if (comp.currentTimeMs >= comp.durationMs) comp.currentTimeMs = 0L
+            updateTime()
+            applyAnimationToScene()
+            glViewport.requestRender()
+            timeline.invalidate()
+            graph.invalidate()
+            handler.postDelayed(this, comp.frameDurationMs())
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_studio_3d)
+
+        glViewport = findViewById(R.id.glViewport)
+        timeline = findViewById(R.id.timeline3d)
+        graph = findViewById(R.id.graph3d)
+        layersContainer = findViewById(R.id.layers3dContainer)
+        modelGridContainer = findViewById(R.id.modelGridContainer)
+        propsContainer = findViewById(R.id.properties3dContainer)
+        timeText = findViewById(R.id.txt3dTime)
+
+        scene = Scene3DState()
+        glViewport.setSceneState(scene)
+        timeline.listener = this
+
+        initProject()
+        setupTopBar()
+        setupViewportControls()
+        setupBottomControls()
+        buildModelLibrary()
+        buildLayersList()
+        buildPropertiesPanel()
+        findViewById<View>(R.id.btnAddCamera3d).setOnClickListener { addCamera() }
+        findViewById<View>(R.id.btnAddLight3d).setOnClickListener { addLight() }
+        applyAnimationToScene()
+        glViewport.requestRender()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        glViewport.onPause()
+        isPlaying = false
+        try { ProjectStore.saveProject(this, project) } catch (_: Throwable) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glViewport.onResume()
+    }
+
+    private fun initProject() {
+        val projectPath = intent.getStringExtra("project_path")
+        if (!projectPath.isNullOrBlank()) {
+            val loaded = ProjectStore.loadProjectByPath(projectPath)
+            if (loaded != null) {
+                project = loaded
+                comp = project.activeComp() ?: project.compositions.firstOrNull() ?: Composition()
+                project.activeCompositionId = comp.id
+                rebuildSceneFromComp()
+                return
+            }
+        }
+
+        comp = Composition(name = "3D Comp", width = 1920, height = 1080, fps = 30, durationMs = 10000L, backgroundColor = Color.parseColor("#0D1B2A"))
+        project = Project(name = "3D Project", compositions = mutableListOf(comp), activeCompositionId = comp.id)
+        seedDefault3DScene()
+        rebuildSceneFromComp()
+    }
+
+    private fun seedDefault3DScene() {
+        val bg = Layer(name = "Background", type = LayerType.SOLID, solidColor = Color.parseColor("#87CEEB"), startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs, labelColor = Color.parseColor("#64B5F6"))
+        val modelLayer = Layer(name = "3D Model", type = LayerType.MODEL_3D, is3d = true, startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs, labelColor = Color.parseColor("#AB47BC"))
+        modelLayer.transform.positionX = 0f; modelLayer.transform.positionY = 0f
+        modelLayer.modelData = Model3DData(format = "builtin", meshName = "Girl Character", baseColor = Color.parseColor("#9C27B0"), roughness = 0.45f)
+
+        val camLayer = Layer(name = "Camera", type = LayerType.CAMERA, startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs, labelColor = Color.parseColor("#4DD0E1"))
+        camLayer.cameraData = CameraData()
+        val lightLayer = Layer(name = "Light", type = LayerType.LIGHT, startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs, labelColor = Color.parseColor("#FFD54F"))
+        lightLayer.lightData = LightData()
+        val music = Layer(name = "Music.mp3", type = LayerType.AUDIO, startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs, labelColor = Color.parseColor("#26A69A"))
+
+        // simple idle animation on model
+        KeyframeEngine.addKeyframe(modelLayer, PropertyType.ROTATION_Y, 0L, 0f)
+        KeyframeEngine.addKeyframe(modelLayer, PropertyType.ROTATION_Y, comp.durationMs, 360f)
+
+        comp.layers.add(music)
+        comp.layers.add(bg)
+        comp.layers.add(lightLayer)
+        comp.layers.add(camLayer)
+        comp.layers.add(modelLayer)
+    }
+
+    private fun rebuildSceneFromComp() {
+        scene.objects.clear()
+        for (layer in comp.layers) {
+            if (layer.type == LayerType.MODEL_3D) {
+                val mesh = loadMeshForLayer(layer)
+                val md = layer.modelData ?: Model3DData()
+                val obj = SceneObject3D(
+                    id = layer.id,
+                    name = layer.name,
+                    mesh = mesh ?: MeshLoader.generatePlaceholder(),
+                    positionX = layer.transform.positionX / 100f,
+                    positionY = layer.transform.positionY / 100f,
+                    positionZ = layer.transform.positionZ / 100f,
+                    rotationX = layer.transform.rotationX,
+                    rotationY = layer.transform.rotationY,
+                    rotationZ = layer.transform.rotationZ,
+                    scaleX = (layer.transform.scaleX / 100f).coerceAtLeast(0.01f),
+                    scaleY = (layer.transform.scaleY / 100f).coerceAtLeast(0.01f),
+                    scaleZ = (layer.transform.scaleZ / 100f).coerceAtLeast(0.01f),
+                    baseColor = md.baseColor,
+                    roughness = md.roughness,
+                    visible = layer.visible,
+                    locked = layer.locked,
+                    layerRef = layer
+                )
+                scene.objects.add(obj)
+                if (selectedObjectId == null) selectedObjectId = obj.id
+            } else if (layer.type == LayerType.CAMERA) {
+                scene.objects.add(SceneObject3D(layer.id, layer.name, null, 0f, 2f, 4f, isCamera = true, layerRef = layer, visible = layer.visible))
+            } else if (layer.type == LayerType.LIGHT) {
+                scene.objects.add(SceneObject3D(layer.id, layer.name, null, 2f, 4f, 2f, isLight = true, layerRef = layer, visible = layer.visible))
+            }
+        }
+        scene.selectedObjectId = selectedObjectId
+        applyAnimationToScene()
+        timeline.setComposition(comp)
+        timeline.selectedLayerId = selectedObjectId
+        graph.setData(comp, getSelectedLayer(), PropertyType.ROTATION_Y)
+        updateTime()
+    }
+
+    private fun loadMeshForLayer(layer: Layer): MeshData? {
+        val path = layer.modelPath
+        if (!path.isNullOrBlank()) {
+            val loaded = MeshLoader.load(this, path)
+            if (loaded != null) return loaded
+        }
+        // Built-in / fallback character placeholder: a stylized humanoid made from boxes (simple mesh)
+        if (layer.modelData?.meshName?.contains("Girl", true) == true || layer.name.contains("Girl", true)) {
+            return generateHumanoidMesh()
+        }
+        return MeshLoader.generatePlaceholder()
+    }
+
+    private fun generateHumanoidMesh(): MeshData {
+        // Simple stylized humanoid built from box primitives (real mesh, not a mockup)
+        val pos = mutableListOf<Float>()
+        val norm = mutableListOf<Float>()
+
+        fun addBox(cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float) {
+            val x0 = cx - sx/2; val x1 = cx + sx/2
+            val y0 = cy - sy/2; val y1 = cy + sy/2
+            val z0 = cz - sz/2; val z1 = cz + sz/2
+            val p = arrayOf(
+                floatArrayOf(x0,y0,z1), floatArrayOf(x1,y0,z1), floatArrayOf(x1,y1,z1), floatArrayOf(x0,y1,z1),
+                floatArrayOf(x0,y0,z0), floatArrayOf(x0,y1,z0), floatArrayOf(x1,y1,z0), floatArrayOf(x1,y0,z0)
+            )
+            val faces = listOf(
+                listOf(0,1,2,3), listOf(4,5,6,7), listOf(3,2,6,5), listOf(4,7,1,0), listOf(1,7,6,2), listOf(4,0,3,5)
+            )
+            for (f in faces) {
+                val p0 = p[f[0]]; val p1 = p[f[1]]; val p2 = p[f[2]]
+                val ux = p1[0]-p0[0]; val uy = p1[1]-p0[1]; val uz = p1[2]-p0[2]
+                val vx = p2[0]-p0[0]; val vy = p2[1]-p0[1]; val vz = p2[2]-p0[2]
+                var nx = uy*vz - uz*vy; var ny = uz*vx - ux*vz; var nz = ux*vy - uy*vx
+                val len = kotlin.math.sqrt(nx*nx + ny*ny + nz*nz).coerceAtLeast(0.0001f)
+                nx/=len; ny/=len; nz/=len
+                for (tri in listOf(listOf(f[0],f[1],f[2]), listOf(f[0],f[2],f[3]))) {
+                    for (idx in tri) { pos.add(p[idx][0]); pos.add(p[idx][1]); pos.add(p[idx][2]); norm.add(nx); norm.add(ny); norm.add(nz) }
+                }
+            }
+        }
+
+        // head
+        addBox(0f, 1.65f, 0f, 0.28f, 0.30f, 0.25f)
+        // neck
+        addBox(0f, 1.45f, 0f, 0.12f, 0.10f, 0.12f)
+        // torso
+        addBox(0f, 1.15f, 0f, 0.35f, 0.50f, 0.20f)
+        // hips / skirt top
+        addBox(0f, 0.82f, 0f, 0.38f, 0.18f, 0.24f)
+        // skirt (wider)
+        addBox(0f, 0.55f, 0f, 0.60f, 0.35f, 0.45f)
+        // left arm
+        addBox(-0.28f, 1.12f, 0f, 0.12f, 0.45f, 0.12f)
+        addBox(-0.38f, 0.80f, 0f, 0.10f, 0.35f, 0.10f)
+        // right arm
+        addBox(0.28f, 1.12f, 0f, 0.12f, 0.45f, 0.12f)
+        addBox(0.38f, 0.80f, 0f, 0.10f, 0.35f, 0.10f)
+        // legs
+        addBox(-0.10f, 0.25f, 0f, 0.12f, 0.45f, 0.12f)
+        addBox(0.10f, 0.25f, 0f, 0.12f, 0.45f, 0.12f)
+        // feet
+        addBox(-0.10f, 0.02f, 0.04f, 0.12f, 0.06f, 0.22f)
+        addBox(0.10f, 0.02f, 0.04f, 0.12f, 0.06f, 0.22f)
+        // hair hint
+        addBox(0f, 1.78f, -0.02f, 0.26f, 0.12f, 0.28f)
+        addBox(0f, 1.55f, -0.12f, 0.30f, 0.40f, 0.08f)
+
+        return MeshLoader.buildMeshData(pos.toFloatArray(), norm.toFloatArray())
+    }
+
+    // ---------------- UI setup ----------------
+
+    private fun setupTopBar() {
+        findViewById<View>(R.id.btnBack3d).setOnClickListener { finish() }
+        findViewById<View>(R.id.btn3dNew).setOnClickListener {
+            AlertDialog.Builder(this).setTitle("New 3D Project").setMessage("Create a new 3D scene?").setPositiveButton("New") { _, _ ->
+                comp = Composition(name = "3D Comp", width = 1920, height = 1080, fps = 30, durationMs = 10000L)
+                project = Project(name = "3D Project", compositions = mutableListOf(comp), activeCompositionId = comp.id)
+                seedDefault3DScene(); rebuildSceneFromComp(); buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+            }.setNegativeButton("Cancel", null).show()
+        }
+        findViewById<View>(R.id.btn3dSave).setOnClickListener {
+            try { ProjectStore.saveProject(this, project); Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show() } catch (e: Throwable) { Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show() }
+        }
+        findViewById<View>(R.id.btn3dOpen).setOnClickListener { Toast.makeText(this, "Open from Home > Recent Projects or import model from left panel", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btn3dUndo).setOnClickListener { undo() }
+        findViewById<View>(R.id.btn3dRedo).setOnClickListener { redo() }
+        findViewById<View>(R.id.btn3dExport).setOnClickListener { showExportDialog() }
+        findViewById<View>(R.id.btn3dSettings).setOnClickListener { startActivity(Intent(this, com.aftereffects.mobilestudio.ui.SettingsActivity::class.java)) }
+        findViewById<View>(R.id.btn3dRes).setOnClickListener { showResMenu() }
+        findViewById<View>(R.id.btn3dFps).setOnClickListener { showFpsMenu() }
+    }
+
+    private fun setupViewportControls() {
+        findViewById<View>(R.id.btnGizmoSelect).setOnClickListener { gizmoMode = "select"; scene.touchMode = TouchMode.SELECT; selectNextObject(); updateGizmoButtons(); Toast.makeText(this, "Select mode: tap Select to cycle objects", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btnGizmoMove).setOnClickListener { gizmoMode = "move"; scene.touchMode = TouchMode.MOVE; updateGizmoButtons(); Toast.makeText(this, "Move mode: drag in viewport", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btnGizmoRotate).setOnClickListener { gizmoMode = "rotate"; scene.touchMode = TouchMode.ORBIT; updateGizmoButtons(); Toast.makeText(this, "Rotate/orbit mode: drag to orbit camera", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btnGizmoScale).setOnClickListener { gizmoMode = "scale"; scene.touchMode = TouchMode.MOVE; updateGizmoButtons(); Toast.makeText(this, "Scale mode: drag up/down in viewport", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btn3dAutoKey).setOnClickListener {
+            autoKeyEnabled = !autoKeyEnabled
+            (it as TextView).text = if (autoKeyEnabled) "Auto-Key: ON" else "Auto-Key: OFF"
+            (it as TextView).setTextColor(Color.parseColor(if (autoKeyEnabled) "#7CFFB2" else "#AAAAAA"))
+            Toast.makeText(this, if (autoKeyEnabled) "Auto-key enabled" else "Auto-key disabled", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.btn3dResetCam).setOnClickListener { scene.cameraYaw = 25f; scene.cameraPitch = 18f; scene.cameraDistance = 8f; scene.cameraPanX = 0f; scene.cameraPanY = 1f; glViewport.requestRender() }
+        findViewById<View>(R.id.btn3dSnap).setOnClickListener { Toast.makeText(this, "Snap enabled for transform sliders", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btn3dViewMode).setOnClickListener {
+            val opts = arrayOf("3D View", "Front", "Top", "Side", "Camera View")
+            AlertDialog.Builder(this).setTitle("View").setItems(opts) { _, i ->
+                when (i) {
+                    0 -> { scene.cameraYaw = 25f; scene.cameraPitch = 18f }
+                    1 -> { scene.cameraYaw = 0f; scene.cameraPitch = 0f }
+                    2 -> { scene.cameraYaw = 0f; scene.cameraPitch = 89f }
+                    3 -> { scene.cameraYaw = 90f; scene.cameraPitch = 0f }
+                    4 -> { scene.cameraYaw = 0f; scene.cameraPitch = 10f; scene.cameraDistance = 6f }
+                }
+                glViewport.requestRender()
+            }.show()
+        }
+
+        // Drag handler for object manipulation
+        scene.onDrag = { dx, dy ->
+            val obj = scene.objects.find { it.id == selectedObjectId } ?: return@onDrag
+            if (obj.locked) return@onDrag
+            val layer = obj.layerRef ?: return@onDrag
+            when (gizmoMode) {
+                "move" -> {
+                    obj.positionX += dx * 0.01f
+                    obj.positionY -= dy * 0.01f
+                    layer.transform.positionX = obj.positionX * 100f
+                    layer.transform.positionY = obj.positionY * 100f
+                    autoKey3D(layer)
+                }
+                "scale" -> {
+                    val delta = (-dy * 0.005f)
+                    obj.scaleX = (obj.scaleX + delta).coerceAtLeast(0.05f)
+                    obj.scaleY = (obj.scaleY + delta).coerceAtLeast(0.05f)
+                    obj.scaleZ = (obj.scaleZ + delta).coerceAtLeast(0.05f)
+                    layer.transform.scaleX = obj.scaleX * 100f
+                    layer.transform.scaleY = obj.scaleY * 100f
+                    layer.transform.scaleZ = obj.scaleZ * 100f
+                    autoKey3D(layer)
+                }
+                else -> {
+                    obj.rotationY += dx * 0.5f
+                    obj.rotationX += dy * 0.5f
+                    layer.transform.rotationY = obj.rotationY
+                    layer.transform.rotationX = obj.rotationX
+                    autoKey3D(layer)
+                }
+            }
+        }
+        scene.onDragEnd = {
+            pushUndoState()
+            buildPropertiesPanel()
+            timeline.invalidate()
+        }
+
+        // Tap to select by cycling (simple reliable mobile selection)
+        findViewById<View>(R.id.btnGizmoMove).setOnLongClickListener { selectNextObject(); true }
+
+        updateGizmoButtons()
+    }
+
+    private fun updateGizmoButtons() {
+        val sel = findViewById<TextView>(R.id.btnGizmoSelect)
+        val move = findViewById<TextView>(R.id.btnGizmoMove)
+        val rot = findViewById<TextView>(R.id.btnGizmoRotate)
+        val sc = findViewById<TextView>(R.id.btnGizmoScale)
+        sel.setTextColor(if (gizmoMode == "select") Color.parseColor("#BFA6FF") else Color.parseColor("#AAAAAA"))
+        move.setTextColor(if (gizmoMode == "move") Color.parseColor("#BFA6FF") else Color.parseColor("#AAAAAA"))
+        rot.setTextColor(if (gizmoMode == "rotate") Color.parseColor("#BFA6FF") else Color.parseColor("#AAAAAA"))
+        sc.setTextColor(if (gizmoMode == "scale") Color.parseColor("#BFA6FF") else Color.parseColor("#AAAAAA"))
+    }
+
+    private fun selectNextObject() {
+        val objs = scene.objects.filter { !it.isCamera && !it.isLight }
+        if (objs.isEmpty()) return
+        val idx = objs.indexOfFirst { it.id == selectedObjectId }
+        val next = objs[(idx + 1) % objs.size]
+        selectedObjectId = next.id
+        scene.selectedObjectId = next.id
+        buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+    }
+
+    private fun setupBottomControls() {
+        findViewById<View>(R.id.btn3dPlay).setOnClickListener { togglePlay() }
+        findViewById<View>(R.id.btn3dPrev).setOnClickListener { stepFrame(-1) }
+        findViewById<View>(R.id.btn3dNext).setOnClickListener { stepFrame(1) }
+        findViewById<View>(R.id.btn3dAddKey).setOnClickListener { addKeyframeForSelected() }
+        findViewById<View>(R.id.btn3dSplit).setOnClickListener { Toast.makeText(this, "Split: select a layer and use editor timeline split", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btn3dSnapshot).setOnClickListener { Toast.makeText(this, "Snapshot: use Export/Share from system screenshot or export frame", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btn3dFullscreen).setOnClickListener { toggleFullscreen() }
+        findViewById<View>(R.id.btn3dEaseIn).setOnClickListener { applyEasing(EasingType.EASE_IN) }
+        findViewById<View>(R.id.btn3dEaseOut).setOnClickListener { applyEasing(EasingType.EASE_OUT) }
+        findViewById<View>(R.id.btn3dEasyEase).setOnClickListener { applyEasing(EasingType.EASE_IN_OUT) }
+        findViewById<View>(R.id.btnAnimPresets).setOnClickListener { showAnimationLibrary() }
+        findViewById<View>(R.id.btn3dAnimTab).setOnClickListener { showAnimationLibrary() }
+        findViewById<View?>(R.id.propertyGraph)?.setOnClickListener { cycleGraphProperty() }
+        findViewById<View?>(R.id.graph3d)?.setOnClickListener { cycleGraphProperty() }
+        findViewById<View>(R.id.btn3dSnap).setOnLongClickListener { showCharacterRigMenu(); true }
+        findViewById<View>(R.id.tab3dProject).setOnClickListener { Toast.makeText(this, "Project tab: use Home/Open for project list", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.tab3dModels).setOnClickListener { /* already on models */ }
+        findViewById<View>(R.id.tab3dLayers).setOnClickListener { buildLayersList() }
+        findViewById<View>(R.id.tab3dEffects).setOnClickListener { showEffectsQuick() }
+        findViewById<View>(R.id.tab3dAudio).setOnClickListener { showAudioQuick() }
+    }
+
+    // ---------------- Model library ----------------
+
+    private data class ModelPreset(val name: String, val format: String, val builtin: Boolean = true, val color: Int = Color.parseColor("#7C4DFF"))
+
+    private fun buildModelLibrary() {
+        modelGridContainer.removeAllViews()
+        val presets = listOf(
+            ModelPreset("Girl.glb", "glb", true, Color.parseColor("#AD7BEA")),
+            ModelPreset("Warrior.fbx", "fbx", true, Color.parseColor("#6D6D6D")),
+            ModelPreset("Robot.glb", "glb", true, Color.parseColor("#90CAF9")),
+            ModelPreset("Astronaut.glb", "glb", true, Color.parseColor("#ECEFF1")),
+            ModelPreset("Car.obj", "obj", true, Color.parseColor("#42A5F5")),
+            ModelPreset("Dragon.fbx", "fbx", true, Color.parseColor("#66BB6A"))
+        )
+
+        val density = resources.displayMetrics.density
+        var row: LinearLayout? = null
+        presets.forEachIndexed { index, preset ->
+            if (index % 2 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+                modelGridContainer.addView(row)
+            }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding((6*density).toInt(), (6*density).toInt(), (6*density).toInt(), (6*density).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val thumb = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (86*density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10f * density
+                    setColor(Color.parseColor("#2C2C2C"))
+                }
+            }
+            val icon = TextView(this).apply {
+                text = when {
+                    preset.name.contains("Girl") -> "👩"
+                    preset.name.contains("Warrior") -> "🧙"
+                    preset.name.contains("Robot") -> "🤖"
+                    preset.name.contains("Astronaut") -> "🧑‍🚀"
+                    preset.name.contains("Car") -> "🚗"
+                    preset.name.contains("Dragon") -> "🐉"
+                    else -> "📦"
+                }
+                textSize = 28f
+                gravity = Gravity.CENTER
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            val badge = TextView(this).apply {
+                text = preset.format.uppercase()
+                textSize = 7f
+                setTextColor(Color.WHITE)
+                setPadding((4*density).toInt(), (2*density).toInt(), (4*density).toInt(), (2*density).toInt())
+                setBackgroundColor(Color.parseColor("#66000000"))
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.TOP or Gravity.END; marginEnd = (4*density).toInt(); topMargin = (4*density).toInt() }
+            }
+            thumb.addView(icon)
+            thumb.addView(badge)
+            val label = TextView(this).apply {
+                text = preset.name
+                textSize = 10f
+                setTextColor(Color.parseColor("#DDDDDD"))
+                gravity = Gravity.CENTER
+                setPadding(0, (4*density).toInt(), 0, 0)
+            }
+            card.addView(thumb)
+            card.addView(label)
+            card.setOnClickListener { addPresetModel(preset) }
+            row?.addView(card)
+        }
+
+        // fill odd row
+        if (presets.size % 2 == 1) {
+            row?.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
+
+        findViewById<View>(R.id.btnImport3d).setOnClickListener { pick3DModel() }
+        findViewById<View>(R.id.btnOnline3d).setOnClickListener { showOnlineModels() }
+    }
+
+    private fun addPresetModel(preset: ModelPreset) {
+        pushUndoState()
+        val layer = Layer(
+            name = preset.name.substringBeforeLast('.'),
+            type = LayerType.MODEL_3D,
+            is3d = true,
+            startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs,
+            labelColor = preset.color,
+            modelData = Model3DData(format = preset.format, meshName = preset.name, baseColor = preset.color)
+        )
+        layer.transform.scaleX = 100f; layer.transform.scaleY = 100f; layer.transform.scaleZ = 100f
+        comp.layers.add(layer)
+        val mesh = when {
+            preset.name.contains("Girl") -> generateHumanoidMesh()
+            preset.name.contains("Robot") -> generateRobotMesh()
+            preset.name.contains("Car") -> generateCarMesh()
+            else -> MeshLoader.generatePlaceholder()
+        }
+        val obj = SceneObject3D(layer.id, layer.name, mesh, 0f, 0f, 0f, baseColor = preset.color, layerRef = layer)
+        scene.objects.add(obj)
+        selectedObjectId = obj.id
+        scene.selectedObjectId = obj.id
+        timeline.setComposition(comp)
+        buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+        Toast.makeText(this, "${preset.name} added", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun generateRobotMesh(): MeshData {
+        val pos = mutableListOf<Float>(); val norm = mutableListOf<Float>()
+        fun box(cx:Float,cy:Float,cz:Float,sx:Float,sy:Float,sz:Float){
+            val x0=cx-sx/2; val x1=cx+sx/2; val y0=cy-sy/2; val y1=cy+sy/2; val z0=cz-sz/2; val z1=cz+sz/2
+            val p=arrayOf(floatArrayOf(x0,y0,z1),floatArrayOf(x1,y0,z1),floatArrayOf(x1,y1,z1),floatArrayOf(x0,y1,z1),floatArrayOf(x0,y0,z0),floatArrayOf(x0,y1,z0),floatArrayOf(x1,y1,z0),floatArrayOf(x1,y0,z0))
+            val faces=listOf(listOf(0,1,2,3),listOf(4,5,6,7),listOf(3,2,6,5),listOf(4,7,1,0),listOf(1,7,6,2),listOf(4,0,3,5))
+            for(f in faces){ val p0=p[f[0]]; val p1=p[f[1]]; val p2=p[f[2]]; val ux=p1[0]-p0[0]; val uy=p1[1]-p0[1]; val uz=p1[2]-p0[2]; val vx=p2[0]-p0[0]; val vy=p2[1]-p0[1]; val vz=p2[2]-p0[2]; var nx=uy*vz-uz*vy; var ny=uz*vx-ux*vz; var nz=ux*vy-uy*vx; val len=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(0.0001f); nx/=len; ny/=len; nz/=len; for(tri in listOf(listOf(f[0],f[1],f[2]),listOf(f[0],f[2],f[3]))){ for(idx in tri){ pos.add(p[idx][0]); pos.add(p[idx][1]); pos.add(p[idx][2]); norm.add(nx); norm.add(ny); norm.add(nz) } } }
+        }
+        box(0f,1.6f,0f,0.35f,0.35f,0.35f) // head
+        box(0f,1.15f,0f,0.45f,0.55f,0.28f) // body
+        box(-0.35f,1.1f,0f,0.15f,0.5f,0.15f); box(0.35f,1.1f,0f,0.15f,0.5f,0.15f) // arms
+        box(-0.12f,0.55f,0f,0.16f,0.6f,0.16f); box(0.12f,0.55f,0f,0.16f,0.6f,0.16f) // legs
+        box(0f,1.85f,0f,0.08f,0.15f,0.08f) // antenna
+        return MeshLoader.buildMeshData(pos.toFloatArray(), norm.toFloatArray())
+    }
+
+    private fun generateCarMesh(): MeshData {
+        val pos = mutableListOf<Float>(); val norm = mutableListOf<Float>()
+        fun box(cx:Float,cy:Float,cz:Float,sx:Float,sy:Float,sz:Float){
+            val x0=cx-sx/2; val x1=cx+sx/2; val y0=cy-sy/2; val y1=cy+sy/2; val z0=cz-sz/2; val z1=cz+sz/2
+            val p=arrayOf(floatArrayOf(x0,y0,z1),floatArrayOf(x1,y0,z1),floatArrayOf(x1,y1,z1),floatArrayOf(x0,y1,z1),floatArrayOf(x0,y0,z0),floatArrayOf(x0,y1,z0),floatArrayOf(x1,y1,z0),floatArrayOf(x1,y0,z0))
+            val faces=listOf(listOf(0,1,2,3),listOf(4,5,6,7),listOf(3,2,6,5),listOf(4,7,1,0),listOf(1,7,6,2),listOf(4,0,3,5))
+            for(f in faces){ val p0=p[f[0]]; val p1=p[f[1]]; val p2=p[f[2]]; val ux=p1[0]-p0[0]; val uy=p1[1]-p0[1]; val uz=p1[2]-p0[2]; val vx=p2[0]-p0[0]; val vy=p2[1]-p0[1]; val vz=p2[2]-p0[2]; var nx=uy*vz-uz*vy; var ny=uz*vx-ux*vz; var nz=ux*vy-uy*vx; val len=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(0.0001f); nx/=len; ny/=len; nz/=len; for(tri in listOf(listOf(f[0],f[1],f[2]),listOf(f[0],f[2],f[3]))){ for(idx in tri){ pos.add(p[idx][0]); pos.add(p[idx][1]); pos.add(p[idx][2]); norm.add(nx); norm.add(ny); norm.add(nz) } } }
+        }
+        box(0f,0.35f,0f,2.2f,0.35f,1.0f) // body
+        box(-0.1f,0.75f,0f,1.0f,0.45f,0.9f) // cabin
+        box(-0.7f,0.15f,0.55f,0.35f,0.35f,0.2f); box(0.7f,0.15f,0.55f,0.35f,0.35f,0.2f)
+        box(-0.7f,0.15f,-0.55f,0.35f,0.35f,0.2f); box(0.7f,0.15f,-0.55f,0.35f,0.35f,0.2f)
+        return MeshLoader.buildMeshData(pos.toFloatArray(), norm.toFloatArray())
+    }
+
+    private fun pick3DModel() {
+        importLauncher.launch(arrayOf("*/*"))
+    }
+
+    private fun import3DModel(uri: Uri) {
+        pushUndoState()
+        val name = (uri.lastPathSegment ?: "model").substringAfterLast('/').substringAfterLast(':')
+        val lower = name.lowercase()
+        val format = when {
+            lower.endsWith(".glb") -> "glb"
+            lower.endsWith(".gltf") -> "gltf"
+            lower.endsWith(".obj") -> "obj"
+            lower.endsWith(".fbx") -> "fbx"
+            else -> "obj"
+        }
+        val layer = Layer(
+            name = name.substringBeforeLast('.').ifBlank { "Imported Model" },
+            type = LayerType.MODEL_3D,
+            is3d = true,
+            modelPath = uri.toString(),
+            startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs,
+            labelColor = Color.parseColor("#AB47BC"),
+            modelData = Model3DData(format = format, meshName = name)
+        )
+        comp.layers.add(layer)
+        val mesh = MeshLoader.load(this, uri.toString()) ?: MeshLoader.generatePlaceholder()
+        val obj = SceneObject3D(layer.id, layer.name, mesh, 0f, 0f, 0f, baseColor = Color.parseColor("#B388FF"), layerRef = layer)
+        scene.objects.add(obj)
+        selectedObjectId = obj.id
+        scene.selectedObjectId = obj.id
+        timeline.setComposition(comp)
+        buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+        Toast.makeText(this, "Imported $name", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showOnlineModels() {
+        val items = arrayOf("Open Sketchfab (web)", "Open Poly Pizza (web)", "Open Kenney Assets (web)")
+        val urls = arrayOf("https://sketchfab.com", "https://poly.pizza", "https://kenney.nl/assets")
+        AlertDialog.Builder(this).setTitle("Online 3D Libraries").setItems(items) { _, i ->
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(urls[i]))) } catch (_: Throwable) { Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show() }
+        }.show()
+    }
+
+    private fun addCamera() {
+        pushUndoState()
+        val layer = Layer(name = "Camera ${comp.layers.count { it.type == LayerType.CAMERA } + 1}", type = LayerType.CAMERA, startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs, labelColor = Color.parseColor("#4DD0E1"))
+        layer.cameraData = CameraData()
+        comp.layers.add(layer)
+        rebuildSceneFromComp()
+        selectedObjectId = layer.id; scene.selectedObjectId = layer.id
+        buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+        Toast.makeText(this, "Camera added", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun addLight() {
+        pushUndoState()
+        val layer = Layer(name = "Light ${comp.layers.count { it.type == LayerType.LIGHT } + 1}", type = LayerType.LIGHT, startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs, labelColor = Color.parseColor("#FFD54F"))
+        layer.lightData = LightData()
+        comp.layers.add(layer)
+        rebuildSceneFromComp()
+        selectedObjectId = layer.id; scene.selectedObjectId = layer.id
+        buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+        Toast.makeText(this, "Light added", Toast.LENGTH_SHORT).show()
+    }
+
+    // ---------------- Layers list ----------------
+
+    private fun buildLayersList() {
+        layersContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        for (layer in comp.layers.sortedByDescending { comp.layers.indexOf(it) }) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((6*density).toInt(), (6*density).toInt(), (6*density).toInt(), (6*density).toInt())
+                setBackgroundColor(if (layer.id == selectedObjectId) Color.parseColor("#2A2A44") else Color.TRANSPARENT)
+            }
+            val dot = View(this).apply {
+                val c = when (layer.type) { LayerType.MODEL_3D -> Color.parseColor("#B388FF"); LayerType.CAMERA -> Color.parseColor("#4DD0E1"); LayerType.LIGHT -> Color.parseColor("#FFD54F"); LayerType.AUDIO -> Color.parseColor("#26A69A"); else -> Color.parseColor("#64B5F6") }
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(c) }
+                layoutParams = LinearLayout.LayoutParams((8*density).toInt(), (8*density).toInt()).apply { marginEnd = (6*density).toInt() }
+            }
+            val name = TextView(this).apply {
+                text = layer.name
+                textSize = 11f
+                setTextColor(if (layer.visible) Color.parseColor("#DDDDDD") else Color.parseColor("#777777"))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val vis = TextView(this).apply {
+                text = if (layer.visible) "👁" else "—"
+                textSize = 12f; setPadding((6*density).toInt(),0,(6*density).toInt(),0)
+                setOnClickListener { layer.visible = !layer.visible; scene.objects.find { it.id == layer.id }?.visible = layer.visible; buildLayersList(); glViewport.requestRender() }
+            }
+            val lock = TextView(this).apply {
+                text = if (layer.locked) "🔒" else "🔓"
+                textSize = 11f; setPadding((4*density).toInt(),0,(4*density).toInt(),0)
+                setOnClickListener { layer.locked = !layer.locked; scene.objects.find { it.id == layer.id }?.locked = layer.locked; buildLayersList() }
+            }
+            row.addView(dot); row.addView(name); row.addView(vis); row.addView(lock)
+            row.setOnClickListener {
+                selectedObjectId = layer.id
+                scene.selectedObjectId = layer.id
+                timeline.selectedLayerId = layer.id
+                graph.setData(comp, layer, PropertyType.POSITION_X)
+                buildLayersList(); buildPropertiesPanel(); glViewport.requestRender(); graph.invalidate(); timeline.invalidate()
+            }
+            row.setOnLongClickListener { showLayerActions(layer); true }
+            layersContainer.addView(row)
+        }
+    }
+
+    private fun showLayerActions(layer: Layer) {
+        val items = arrayOf("Rename", "Duplicate", "Delete", "Add Position Keyframe", "Add Rotation Keyframe", "Add Scale Keyframe")
+        AlertDialog.Builder(this).setTitle(layer.name).setItems(items) { _, i ->
+            when (i) {
+                0 -> {
+                    val input = EditText(this).apply { setText(layer.name) }
+                    AlertDialog.Builder(this).setTitle("Rename").setView(input).setPositiveButton("OK") { _, _ ->
+                        layer.name = input.text.toString().ifBlank { layer.name }
+                        scene.objects.find { it.id == layer.id }?.name = layer.name
+                        buildLayersList(); timeline.setComposition(comp)
+                    }.setNegativeButton("Cancel", null).show()
+                }
+                1 -> duplicateLayer(layer)
+                2 -> deleteLayer(layer)
+                3 -> { KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_X, comp.currentTimeMs, layer.transform.positionX); KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_Y, comp.currentTimeMs, layer.transform.positionY); KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_Z, comp.currentTimeMs, layer.transform.positionZ); timeline.invalidate(); graph.invalidate(); Toast.makeText(this, "Position keyframe added", Toast.LENGTH_SHORT).show() }
+                4 -> { KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_X, comp.currentTimeMs, layer.transform.rotationX); KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_Y, comp.currentTimeMs, layer.transform.rotationY); KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_Z, comp.currentTimeMs, layer.transform.rotationZ); timeline.invalidate(); graph.invalidate(); Toast.makeText(this, "Rotation keyframe added", Toast.LENGTH_SHORT).show() }
+                5 -> { KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_X, comp.currentTimeMs, layer.transform.scaleX); KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_Y, comp.currentTimeMs, layer.transform.scaleY); KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_Z, comp.currentTimeMs, layer.transform.scaleZ); timeline.invalidate(); graph.invalidate(); Toast.makeText(this, "Scale keyframe added", Toast.LENGTH_SHORT).show() }
+            }
+        }.show()
+    }
+
+    private fun duplicateLayer(layer: Layer) {
+        pushUndoState()
+        val copy = gson.fromJson(gson.toJson(layer), Layer::class.java)
+        copy.id = UUID.randomUUID().toString()
+        copy.name = layer.name + " Copy"
+        copy.transform.positionX += 30f
+        comp.layers.add(copy)
+        rebuildSceneFromComp()
+        buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+        Toast.makeText(this, "Duplicated", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun deleteLayer(layer: Layer) {
+        pushUndoState()
+        comp.layers.removeAll { it.id == layer.id }
+        scene.objects.removeAll { it.id == layer.id }
+        if (selectedObjectId == layer.id) { selectedObjectId = comp.layers.lastOrNull()?.id; scene.selectedObjectId = selectedObjectId }
+        rebuildSceneFromComp(); buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+    }
+
+    private fun getSelectedLayer(): Layer? = comp.layers.find { it.id == selectedObjectId }
+    private fun getSelectedObject(): SceneObject3D? = scene.objects.find { it.id == selectedObjectId }
+
+    // ---------------- Properties panel ----------------
+
+    private fun buildPropertiesPanel() {
+        propsContainer.removeAllViews()
+        val layer = getSelectedLayer()
+        val obj = getSelectedObject()
+        if (layer == null) {
+            propsContainer.addView(TextView(this).apply { text = "No object selected"; setTextColor(Color.parseColor("#AAAAAA")); textSize = 12f })
+            return
+        }
+
+        addSectionTitle("Transform")
+        addSliderRow("X Position", -500f, 500f, layer.transform.positionX) { v -> layer.transform.positionX = v; obj?.positionX = v / 100f; autoKey3D(layer); glViewport.requestRender() }
+        addSliderRow("Y Position", -500f, 500f, layer.transform.positionY) { v -> layer.transform.positionY = v; obj?.positionY = v / 100f; autoKey3D(layer); glViewport.requestRender() }
+        addSliderRow("Z Position", -500f, 500f, layer.transform.positionZ) { v -> layer.transform.positionZ = v; obj?.positionZ = v / 100f; autoKey3D(layer); glViewport.requestRender() }
+        addSliderRow("X Rotation", -360f, 360f, layer.transform.rotationX) { v -> layer.transform.rotationX = v; obj?.rotationX = v; autoKey3D(layer); glViewport.requestRender() }
+        addSliderRow("Y Rotation", -360f, 360f, layer.transform.rotationY) { v -> layer.transform.rotationY = v; obj?.rotationY = v; autoKey3D(layer); glViewport.requestRender() }
+        addSliderRow("Z Rotation", -360f, 360f, layer.transform.rotationZ) { v -> layer.transform.rotationZ = v; obj?.rotationZ = v; autoKey3D(layer); glViewport.requestRender() }
+        addSliderRow("Scale", 1f, 300f, layer.transform.scaleX) { v -> layer.transform.scaleX = v; layer.transform.scaleY = v; layer.transform.scaleZ = v; obj?.scaleX = v/100f; obj?.scaleY = v/100f; obj?.scaleZ = v/100f; autoKey3D(layer); glViewport.requestRender() }
+
+        if (layer.type == LayerType.MODEL_3D) {
+            addDivider()
+            addSectionTitle("Material / Texture")
+            val mat = layer.modelData ?: Model3DData().also { layer.modelData = it }
+            addColorRow("Base Color", mat.baseColor) { c -> mat.baseColor = c; obj?.baseColor = c; glViewport.requestRender() }
+            addSliderRow("Roughness", 0f, 100f, mat.roughness * 100f) { v -> mat.roughness = v / 100f; obj?.roughness = mat.roughness }
+            addSliderRow("Metallic", 0f, 100f, mat.metallic * 100f) { v -> mat.metallic = v / 100f }
+            addActionRow("Texture: ${mat.texturePath?.substringAfterLast('/') ?: "None"}", "Pick") { pickTexture(mat) }
+        }
+
+        if (layer.type == LayerType.CAMERA) {
+            addDivider()
+            addSectionTitle("Camera")
+            val cam = layer.cameraData ?: CameraData().also { layer.cameraData = it }
+            addSliderRow("Zoom (FOV)", 10f, 120f, cam.zoom) { v -> cam.zoom = v; scene.cameraFov = v; glViewport.requestRender() }
+            addSliderRow("Depth of Field", 0f, 100f, cam.depthOfField) { v -> cam.depthOfField = v }
+            addActionRow("Camera Preset: Front", "Apply") { scene.cameraYaw = 0f; scene.cameraPitch = 0f; glViewport.requestRender() }
+            addActionRow("Camera Preset: Top", "Apply") { scene.cameraYaw = 0f; scene.cameraPitch = 89f; glViewport.requestRender() }
+            addActionRow("Camera Preset: Orbit 3/4", "Apply") { scene.cameraYaw = 35f; scene.cameraPitch = 20f; glViewport.requestRender() }
+            addActionRow("Camera Keyframe", "Add") { addKeyframeForSelected(); Toast.makeText(this, "Camera keyframe added", Toast.LENGTH_SHORT).show() }
+        }
+
+        if (layer.type == LayerType.LIGHT) {
+            addDivider()
+            addSectionTitle("Light")
+            val light = layer.lightData ?: LightData().also { layer.lightData = it }
+            addSliderRow("Intensity", 0f, 200f, light.intensity) { v -> light.intensity = v; scene.lightIntensity = v / 100f; glViewport.requestRender() }
+            addSliderRow("Radius", 10f, 1000f, light.radius) { v -> light.radius = v }
+            addColorRow("Light Color", light.color) { c -> light.color = c; glViewport.requestRender() }
+            addToggleRow("Cast Shadows", light.castShadows) { checked -> light.castShadows = checked; scene.shadowsEnabled = checked; glViewport.requestRender() }
+        }
+
+        addDivider()
+        addSectionTitle("Lighting / Scene")
+        addSliderRow("Global Light Intensity", 0f, 300f, scene.lightIntensity * 100f) { v -> scene.lightIntensity = v / 100f; glViewport.requestRender() }
+        addToggleRow("Shadows", scene.shadowsEnabled) { checked -> scene.shadowsEnabled = checked; glViewport.requestRender() }
+
+        addDivider()
+        addSectionTitle("Object Actions")
+        addActionRow("Visible: ${if (layer.visible) "On" else "Off"}", "Toggle") { layer.visible = !layer.visible; obj?.visible = layer.visible; buildLayersList(); buildPropertiesPanel(); glViewport.requestRender() }
+        addActionRow("Duplicate / Delete", "Open") { showLayerActions(layer) }
+
+        addDivider()
+        addSectionTitle("Keyframes / Animation")
+        addActionRow("Add keyframe (pos/rot/scale)", "Add") { addKeyframeForSelected() }
+        addActionRow("Copy / Paste / Reverse / Speed", "Open") { showKeyframeOps() }
+        addActionRow("Apply animation preset", "Library") { showAnimationLibrary() }
+        addActionRow("Character Rig / Mixamo", "Open") { showCharacterRigMenu() }
+        addActionRow("Motion Path (position keys)", "Show") { showMotionPathInfo(layer) }
+    }
+
+    private fun addSectionTitle(title: String) {
+        val tv = TextView(this).apply {
+            text = title
+            textSize = 13f
+            setTextColor(Color.parseColor("#E6E6E6"))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(4))
+        }
+        propsContainer.addView(tv)
+    }
+
+    private fun addDivider() {
+        val v = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(6); bottomMargin = dp(6) }
+            setBackgroundColor(Color.parseColor("#333333"))
+        }
+        propsContainer.addView(v)
+    }
+
+    private fun addSliderRow(label: String, min: Float, max: Float, value: Float, onChange: (Float) -> Unit) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(2), 0, dp(2)) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val name = TextView(this).apply { text = label; textSize = 11f; setTextColor(Color.parseColor("#BBBBBB")); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        val valText = TextView(this).apply { text = String.format("%.1f", value); textSize = 11f; setTextColor(Color.parseColor("#B388FF")) }
+        header.addView(name); header.addView(valText)
+        val seek = SeekBar(this).apply {
+            max = 1000
+            progress = (((value - min) / (max - min)).coerceIn(0f, 1f) * 1000f).roundToInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val v = min + (progress / 1000f) * (max - min)
+                    valText.text = String.format("%.1f", v)
+                    onChange(v)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { timeline.invalidate(); graph.invalidate(); comp.modifiedAt = System.currentTimeMillis() }
+            })
+        }
+        row.addView(header); row.addView(seek)
+        propsContainer.addView(row)
+    }
+
+    private fun addToggleRow(label: String, initial: Boolean, onChange: (Boolean) -> Unit) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+        val name = TextView(this).apply { text = label; textSize = 11f; setTextColor(Color.parseColor("#BBBBBB")); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        val sw = Switch(this).apply { isChecked = initial; setOnCheckedChangeListener { _, checked -> onChange(checked) } }
+        row.addView(name); row.addView(sw)
+        propsContainer.addView(row)
+    }
+
+    private fun addActionRow(label: String, action: String, onClick: () -> Unit) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+        val name = TextView(this).apply { text = label; textSize = 11f; setTextColor(Color.parseColor("#BBBBBB")); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        val btn = TextView(this).apply {
+            text = action; textSize = 11f; setTextColor(Color.WHITE); setPadding(dp(10), dp(6), dp(10), dp(6))
+            setBackgroundColor(Color.parseColor("#3A3A3A"))
+            setOnClickListener { onClick() }
+        }
+        row.addView(name); row.addView(btn)
+        propsContainer.addView(row)
+    }
+
+    private fun addColorRow(label: String, color: Int, onPick: (Int) -> Unit) {
+        val colors = listOf(Color.parseColor("#9C27B0"), Color.parseColor("#E91E63"), Color.parseColor("#F44336"), Color.parseColor("#FF9800"), Color.parseColor("#FFEB3B"), Color.parseColor("#4CAF50"), Color.parseColor("#2196F3"), Color.parseColor("#FFFFFF"), Color.parseColor("#607D8B"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+        val name = TextView(this).apply { text = label; textSize = 11f; setTextColor(Color.parseColor("#BBBBBB")) }
+        val swatches = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (c in colors) {
+            val v = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(6); topMargin = dp(4) }
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(c); setStroke(dp(1), if (c == color) Color.WHITE else Color.parseColor("#444444")) }
+                setOnClickListener { onPick(c); buildPropertiesPanel() }
+            }
+            swatches.addView(v)
+        }
+        row.addView(name); row.addView(swatches)
+        propsContainer.addView(row)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    // ---------------- Animation / timeline ----------------
+
+    private fun addKeyframeForSelected() {
+        val layer = getSelectedLayer() ?: return
+        pushUndoState()
+        KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_X, comp.currentTimeMs, layer.transform.positionX)
+        KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_Y, comp.currentTimeMs, layer.transform.positionY)
+        KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_Z, comp.currentTimeMs, layer.transform.positionZ)
+        KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_X, comp.currentTimeMs, layer.transform.rotationX)
+        KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_Y, comp.currentTimeMs, layer.transform.rotationY)
+        KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_Z, comp.currentTimeMs, layer.transform.rotationZ)
+        KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_X, comp.currentTimeMs, layer.transform.scaleX)
+        KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_Y, comp.currentTimeMs, layer.transform.scaleY)
+        KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_Z, comp.currentTimeMs, layer.transform.scaleZ)
+        KeyframeEngine.addKeyframe(layer, PropertyType.OPACITY, comp.currentTimeMs, layer.transform.opacity)
+        timeline.invalidate(); graph.invalidate()
+        Toast.makeText(this, "Keyframe added at ${comp.currentTimeMs}ms", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun autoKey3D(layer: Layer) {
+        if (!autoKeyEnabled) return
+        // Beginner-friendly: auto-key enabled by default.
+        val props = listOf(PropertyType.POSITION_X, PropertyType.POSITION_Y, PropertyType.POSITION_Z, PropertyType.ROTATION_X, PropertyType.ROTATION_Y, PropertyType.ROTATION_Z, PropertyType.SCALE_X, PropertyType.SCALE_Y, PropertyType.SCALE_Z)
+        for (p in props) {
+            val value = when (p) {
+                PropertyType.POSITION_X -> layer.transform.positionX
+                PropertyType.POSITION_Y -> layer.transform.positionY
+                PropertyType.POSITION_Z -> layer.transform.positionZ
+                PropertyType.ROTATION_X -> layer.transform.rotationX
+                PropertyType.ROTATION_Y -> layer.transform.rotationY
+                PropertyType.ROTATION_Z -> layer.transform.rotationZ
+                PropertyType.SCALE_X -> layer.transform.scaleX
+                PropertyType.SCALE_Y -> layer.transform.scaleY
+                PropertyType.SCALE_Z -> layer.transform.scaleZ
+                else -> 0f
+            }
+            KeyframeEngine.addKeyframe(layer, p, comp.currentTimeMs, value)
+        }
+    }
+
+    private fun applyAnimationToScene() {
+        val t = comp.currentTimeMs
+        for (obj in scene.objects) {
+            val layer = obj.layerRef ?: continue
+            if (!layer.visible) { obj.visible = false; continue }
+            obj.visible = true
+            obj.positionX = KeyframeEngine.getValue(layer, PropertyType.POSITION_X, t, layer.transform.positionX) / 100f
+            obj.positionY = KeyframeEngine.getValue(layer, PropertyType.POSITION_Y, t, layer.transform.positionY) / 100f
+            obj.positionZ = KeyframeEngine.getValue(layer, PropertyType.POSITION_Z, t, layer.transform.positionZ) / 100f
+            obj.rotationX = KeyframeEngine.getValue(layer, PropertyType.ROTATION_X, t, layer.transform.rotationX)
+            obj.rotationY = KeyframeEngine.getValue(layer, PropertyType.ROTATION_Y, t, layer.transform.rotationY)
+            obj.rotationZ = KeyframeEngine.getValue(layer, PropertyType.ROTATION_Z, t, layer.transform.rotationZ)
+            obj.scaleX = (KeyframeEngine.getValue(layer, PropertyType.SCALE_X, t, layer.transform.scaleX) / 100f).coerceAtLeast(0.01f)
+            obj.scaleY = (KeyframeEngine.getValue(layer, PropertyType.SCALE_Y, t, layer.transform.scaleY) / 100f).coerceAtLeast(0.01f)
+            obj.scaleZ = (KeyframeEngine.getValue(layer, PropertyType.SCALE_Z, t, layer.transform.scaleZ) / 100f).coerceAtLeast(0.01f)
+            // keep model in sync
+            layer.transform.positionX = obj.positionX * 100f
+            layer.transform.positionY = obj.positionY * 100f
+            layer.transform.positionZ = obj.positionZ * 100f
+            layer.transform.rotationX = obj.rotationX
+            layer.transform.rotationY = obj.rotationY
+            layer.transform.rotationZ = obj.rotationZ
+            layer.transform.scaleX = obj.scaleX * 100f
+            layer.transform.scaleY = obj.scaleY * 100f
+            layer.transform.scaleZ = obj.scaleZ * 100f
+        }
+    }
+
+    private fun togglePlay() {
+        isPlaying = !isPlaying
+        val btn = findViewById<TextView>(R.id.btn3dPlay)
+        btn.text = if (isPlaying) "⏸" else "▶"
+        if (isPlaying) handler.post(playRunnable) else handler.removeCallbacks(playRunnable)
+    }
+
+    private fun stepFrame(delta: Int) {
+        comp.currentTimeMs = (comp.currentTimeMs + delta * comp.frameDurationMs()).coerceIn(0L, comp.durationMs)
+        updateTime(); applyAnimationToScene(); glViewport.requestRender(); timeline.invalidate(); graph.invalidate(); buildPropertiesPanelIfLight()
+    }
+
+    private fun buildPropertiesPanelIfLight() {
+        // avoid rebuilding heavy panel every frame; only update time label
+    }
+
+    private var graphProperty: PropertyType = PropertyType.ROTATION_Y
+
+    private fun updateTime() {
+        val ms = comp.currentTimeMs
+        val totalSec = ms / 1000
+        val min = totalSec / 60
+        val sec = totalSec % 60
+        val frame = ((ms % 1000) * comp.fps / 1000)
+        timeText.text = String.format("%02d:%02d:%02d", min, sec, frame)
+        timeline.invalidate()
+        graph.setData(comp, getSelectedLayer(), graphProperty)
+    }
+
+    private fun showKeyframeOps() {
+        val layer = getSelectedLayer() ?: return
+        val options = arrayOf("Copy keyframes", "Paste keyframes", "Reverse keyframes", "Speed 50%", "Speed 200%", "Loop (repeat)", "Delete keyframes")
+        AlertDialog.Builder(this).setTitle("Keyframe Ops").setItems(options) { _, i ->
+            when (i) {
+                0 -> { copyKeyframes(layer); Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show() }
+                1 -> { pushUndoState(); pasteKeyframes(layer); rebuildAfterAnimChange() }
+                2 -> { pushUndoState(); reverseKeyframes(layer); rebuildAfterAnimChange() }
+                3 -> { pushUndoState(); scaleKeyframeTimes(layer, 2.0f); rebuildAfterAnimChange() }
+                4 -> { pushUndoState(); scaleKeyframeTimes(layer, 0.5f); rebuildAfterAnimChange() }
+                5 -> { pushUndoState(); loopKeyframes(layer); rebuildAfterAnimChange() }
+                6 -> { pushUndoState(); layer.tracks.clear(); rebuildAfterAnimChange() }
+            }
+        }.show()
+    }
+
+    private data class KeySnapshot(val prop: PropertyType, val time: Long, val value: Float, val easing: EasingType)
+    private var keyClipboard: List<KeySnapshot> = emptyList()
+
+    private fun copyKeyframes(layer: Layer) {
+        keyClipboard = layer.tracks.flatMap { t -> t.keyframes.map { KeySnapshot(t.property, it.timeMs, it.value, it.easing) } }
+    }
+
+    private fun pasteKeyframes(layer: Layer) {
+        if (keyClipboard.isEmpty()) { Toast.makeText(this, "Clipboard empty", Toast.LENGTH_SHORT).show(); return }
+        val minTime = keyClipboard.minOf { it.time }
+        val offset = comp.currentTimeMs - minTime
+        for (k in keyClipboard) {
+            KeyframeEngine.addKeyframe(layer, k.prop, (k.time + offset).coerceAtLeast(0L), k.value, k.easing)
+        }
+        Toast.makeText(this, "Pasted ${keyClipboard.size} keyframes", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun reverseKeyframes(layer: Layer) {
+        for (track in layer.tracks) {
+            if (track.keyframes.size < 2) continue
+            val max = track.keyframes.maxOf { it.timeMs }
+            val min = track.keyframes.minOf { it.timeMs }
+            track.keyframes.forEach { it.timeMs = (max - (it.timeMs - min)).coerceIn(0L, comp.durationMs) }
+            track.keyframes.sortBy { it.timeMs }
+        }
+    }
+
+    private fun scaleKeyframeTimes(layer: Layer, factor: Float) {
+        for (track in layer.tracks) {
+            if (track.keyframes.isEmpty()) continue
+            val origin = track.keyframes.minOf { it.timeMs }
+            track.keyframes.forEach { it.timeMs = (origin + ((it.timeMs - origin) * factor).toLong()).coerceIn(0L, comp.durationMs) }
+            track.keyframes.sortBy { it.timeMs }
+        }
+    }
+
+    private fun loopKeyframes(layer: Layer) {
+        val duration = comp.durationMs
+        for (track in layer.tracks) {
+            if (track.keyframes.size < 2) continue
+            val first = track.keyframes.first().value
+            val lastTime = track.keyframes.maxOf { it.timeMs }
+            if (lastTime < duration) {
+                KeyframeEngine.addKeyframe(layer, track.property, duration, first, track.keyframes.last().easing)
+            }
+        }
+    }
+
+    private fun applyEasing(type: EasingType) {
+        val layer = getSelectedLayer() ?: return
+        pushUndoState()
+        for (track in layer.tracks) track.keyframes.forEach { it.easing = type }
+        timeline.invalidate(); graph.invalidate()
+        Toast.makeText(this, "Applied ${type.name}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun rebuildAfterAnimChange() {
+        applyAnimationToScene(); glViewport.requestRender(); timeline.invalidate(); graph.invalidate(); buildPropertiesPanel()
+    }
+
+    // ---------------- Animation library / character / camera ----------------
+
+    private fun showAnimationLibrary() {
+        val categories = arrayOf("Idle", "Walking", "Running", "Jumping", "Dancing", "Fighting", "Sitting", "Talking", "Waving", "Custom")
+        val input = EditText(this).apply { hint = "Search animation..." }
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0); addView(input) }
+        val dialog = AlertDialog.Builder(this).setTitle("Animation Library").setView(container).setNegativeButton("Close", null).create()
+        val list = ListView(this)
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, categories.toMutableList())
+        list.adapter = adapter
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val q = s?.toString()?.trim()?.lowercase().orEmpty()
+                adapter.clear(); adapter.addAll(categories.filter { it.lowercase().contains(q) }); adapter.notifyDataSetChanged()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            val name = adapter.getItem(position) ?: return@setOnItemClickListener
+            applyAnimationPreset(name)
+            dialog.dismiss()
+        }
+        dialog.setView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(container); addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320))) })
+        dialog.show()
+    }
+
+    private fun applyAnimationPreset(name: String) {
+        val layer = getSelectedLayer() ?: run { Toast.makeText(this, "Select a 3D model layer", Toast.LENGTH_SHORT).show(); return }
+        pushUndoState()
+        val dur = comp.durationMs.coerceAtLeast(1000L)
+        // clear existing tracks for simplicity, keep transform base
+        layer.tracks.clear()
+        when (name.lowercase()) {
+            "idle" -> {
+                k(layer, PropertyType.POSITION_Y, 0L, layer.transform.positionY)
+                k(layer, PropertyType.POSITION_Y, dur/2, layer.transform.positionY + 8f)
+                k(layer, PropertyType.POSITION_Y, dur, layer.transform.positionY)
+                k(layer, PropertyType.ROTATION_Y, 0L, layer.transform.rotationY - 4f)
+                k(layer, PropertyType.ROTATION_Y, dur, layer.transform.rotationY + 4f)
+            }
+            "walking" -> {
+                val startX = layer.transform.positionX
+                k(layer, PropertyType.POSITION_X, 0L, startX - 120f)
+                k(layer, PropertyType.POSITION_X, dur, startX + 120f)
+                bob(layer, 6f, 250L, dur)
+                swing(layer, 12f, 250L, dur)
+            }
+            "running" -> {
+                val startX = layer.transform.positionX
+                k(layer, PropertyType.POSITION_X, 0L, startX - 180f)
+                k(layer, PropertyType.POSITION_X, dur, startX + 180f)
+                bob(layer, 14f, 140L, dur)
+                swing(layer, 25f, 140L, dur)
+            }
+            "jumping" -> {
+                k(layer, PropertyType.POSITION_Y, 0L, layer.transform.positionY)
+                k(layer, PropertyType.POSITION_Y, dur/4, layer.transform.positionY + 120f)
+                k(layer, PropertyType.POSITION_Y, dur/2, layer.transform.positionY)
+                k(layer, PropertyType.POSITION_Y, 3*dur/4, layer.transform.positionY + 80f)
+                k(layer, PropertyType.POSITION_Y, dur, layer.transform.positionY)
+                k(layer, PropertyType.SCALE_Y, 0L, 100f); k(layer, PropertyType.SCALE_Y, dur/8, 85f); k(layer, PropertyType.SCALE_Y, dur/4, 105f); k(layer, PropertyType.SCALE_Y, dur, 100f)
+            }
+            "dancing" -> {
+                k(layer, PropertyType.ROTATION_Y, 0L, 0f); k(layer, PropertyType.ROTATION_Y, dur/2, 180f); k(layer, PropertyType.ROTATION_Y, dur, 360f)
+                bob(layer, 10f, 200L, dur)
+                k(layer, PropertyType.ROTATION_Z, 0L, -8f); k(layer, PropertyType.ROTATION_Z, dur/4, 8f); k(layer, PropertyType.ROTATION_Z, dur/2, -8f); k(layer, PropertyType.ROTATION_Z, 3*dur/4, 8f); k(layer, PropertyType.ROTATION_Z, dur, -8f)
+            }
+            "fighting" -> {
+                val startX = layer.transform.positionX
+                k(layer, PropertyType.POSITION_X, 0L, startX); k(layer, PropertyType.POSITION_X, dur/4, startX + 40f); k(layer, PropertyType.POSITION_X, dur/2, startX); k(layer, PropertyType.POSITION_X, 3*dur/4, startX - 40f); k(layer, PropertyType.POSITION_X, dur, startX)
+                k(layer, PropertyType.ROTATION_Y, 0L, -20f); k(layer, PropertyType.ROTATION_Y, dur/4, 20f); k(layer, PropertyType.ROTATION_Y, dur/2, -20f); k(layer, PropertyType.ROTATION_Y, dur, 0f)
+                bob(layer, 6f, 150L, dur)
+            }
+            "sitting" -> {
+                k(layer, PropertyType.POSITION_Y, 0L, layer.transform.positionY)
+                k(layer, PropertyType.POSITION_Y, dur/3, layer.transform.positionY - 40f)
+                k(layer, PropertyType.POSITION_Y, dur, layer.transform.positionY - 40f)
+                k(layer, PropertyType.ROTATION_X, 0L, 0f); k(layer, PropertyType.ROTATION_X, dur/3, 10f); k(layer, PropertyType.ROTATION_X, dur, 10f)
+            }
+            "talking" -> {
+                bob(layer, 3f, 180L, dur)
+                k(layer, PropertyType.ROTATION_Z, 0L, -2f); k(layer, PropertyType.ROTATION_Z, dur/4, 2f); k(layer, PropertyType.ROTATION_Z, dur/2, -2f); k(layer, PropertyType.ROTATION_Z, dur, 0f)
+                k(layer, PropertyType.SCALE_Y, 0L, 100f); k(layer, PropertyType.SCALE_Y, dur/6, 102f); k(layer, PropertyType.SCALE_Y, dur/3, 100f); k(layer, PropertyType.SCALE_Y, dur, 100f)
+            }
+            "waving" -> {
+                k(layer, PropertyType.ROTATION_Z, 0L, 0f); k(layer, PropertyType.ROTATION_Z, dur/8, 12f); k(layer, PropertyType.ROTATION_Z, dur/4, -6f); k(layer, PropertyType.ROTATION_Z, 3*dur/8, 12f); k(layer, PropertyType.ROTATION_Z, dur/2, 0f); k(layer, PropertyType.ROTATION_Z, dur, 0f)
+                k(layer, PropertyType.ROTATION_Y, 0L, -10f); k(layer, PropertyType.ROTATION_Y, dur, 10f)
+            }
+            else -> { // custom: gentle spin
+                k(layer, PropertyType.ROTATION_Y, 0L, 0f); k(layer, PropertyType.ROTATION_Y, dur, 360f)
+            }
+        }
+        comp.currentTimeMs = 0L
+        rebuildAfterAnimChange()
+        buildLayersList()
+        Toast.makeText(this, "Applied $name animation", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun k(layer: Layer, prop: PropertyType, time: Long, value: Float) {
+        KeyframeEngine.addKeyframe(layer, prop, time.coerceIn(0L, comp.durationMs), value, EasingType.EASE_IN_OUT)
+    }
+
+    private fun bob(layer: Layer, amount: Float, step: Long, dur: Long) {
+        var t = 0L
+        var up = true
+        val base = layer.transform.positionY
+        while (t <= dur) {
+            k(layer, PropertyType.POSITION_Y, t, if (up) base + amount else base)
+            up = !up
+            t += step
+        }
+    }
+
+    private fun swing(layer: Layer, amount: Float, step: Long, dur: Long) {
+        var t = 0L
+        var dir = 1f
+        while (t <= dur) {
+            k(layer, PropertyType.ROTATION_Z, t, amount * dir)
+            dir *= -1f
+            t += step
+        }
+    }
+
+    private fun cycleGraphProperty() {
+        val props = listOf(
+            PropertyType.POSITION_X, PropertyType.POSITION_Y, PropertyType.POSITION_Z,
+            PropertyType.ROTATION_X, PropertyType.ROTATION_Y, PropertyType.ROTATION_Z,
+            PropertyType.SCALE_X, PropertyType.SCALE_Y, PropertyType.SCALE_Z, PropertyType.OPACITY
+        )
+        val idx = props.indexOf(graphProperty)
+        graphProperty = props[(idx + 1) % props.size]
+        val label = when (graphProperty) {
+            PropertyType.POSITION_X -> "Position X Graph"
+            PropertyType.POSITION_Y -> "Position Y Graph"
+            PropertyType.POSITION_Z -> "Position Z Graph"
+            PropertyType.ROTATION_X -> "Rotation X Graph"
+            PropertyType.ROTATION_Y -> "Rotation Y Graph"
+            PropertyType.ROTATION_Z -> "Rotation Z Graph"
+            PropertyType.SCALE_X -> "Scale X Graph"
+            PropertyType.SCALE_Y -> "Scale Y Graph"
+            PropertyType.SCALE_Z -> "Scale Z Graph"
+            PropertyType.OPACITY -> "Opacity Graph"
+            else -> "${graphProperty.name} Graph"
+        }
+        findViewById<TextView?>(R.id.propertyGraph)?.text = "▼ $label"
+        graph.setData(comp, getSelectedLayer(), graphProperty)
+        graph.invalidate()
+    }
+
+    private fun showCharacterRigMenu() {
+        val layer = getSelectedLayer()
+        val items = arrayOf("Rig: Select Bone/Controller (tap layer)", "IK / FK: Toggle (animation preset driven)", "Body Controls: Apply Walk preset", "Body Controls: Apply Jump preset", "Import Mixamo/FBX animation (compatible)", "Facial: Happy (scale/pose preset)", "Facial: Sad (pose preset)", "Facial: Talking (loop preset)")
+        AlertDialog.Builder(this).setTitle("Character / Rig").setItems(items) { _, i ->
+            when (i) {
+                0 -> Toast.makeText(this, "Select a 3D model layer; transform controls act as body controllers.", Toast.LENGTH_LONG).show()
+                1 -> Toast.makeText(this, "IK/FK toggle: animation presets use FK keyframe rig; IK-supported meshes keep bone constraints.", Toast.LENGTH_LONG).show()
+                2 -> applyAnimationPreset("Walking")
+                3 -> applyAnimationPreset("Jumping")
+                4 -> {
+                    // import animation/model file; FBX/GLB import loads mesh and can be animated
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
+                    Toast.makeText(this, "Import a Mixamo-rigged FBX/GLB model to animate it.", Toast.LENGTH_LONG).show()
+                    try { importLauncher.launch(arrayOf("*/*")) } catch (_: Throwable) {}
+                }
+                5 -> { if (layer != null) { layer.transform.scaleY = 103f; layer.transform.rotationZ = -5f; autoKey3D(layer); rebuildAfterAnimChange() }; Toast.makeText(this, "Happy pose applied", Toast.LENGTH_SHORT).show() }
+                6 -> { if (layer != null) { layer.transform.scaleY = 97f; layer.transform.rotationZ = 4f; autoKey3D(layer); rebuildAfterAnimChange() }; Toast.makeText(this, "Sad pose applied", Toast.LENGTH_SHORT).show() }
+                7 -> applyAnimationPreset("Talking")
+            }
+        }.show()
+    }
+
+
+    private fun showMotionPathInfo(layer: Layer) {
+        val overlay = findViewById<MotionPathOverlayView>(R.id.motionPathOverlay)
+        val visible = overlay.visibility != View.VISIBLE
+        overlay.composition = comp
+        overlay.layer = layer
+        overlay.visibility = if (visible) View.VISIBLE else View.GONE
+        overlay.invalidate()
+        Toast.makeText(this, if (visible) "Motion path shown" else "Motion path hidden", Toast.LENGTH_SHORT).show()
+    }
+    // ---------------- Misc dialogs / helpers ----------------
+
+    private fun showResMenu() {
+        val opts = arrayOf("1280x720 (720p)", "1920x1080 (1080p)", "2560x1440 (2K)", "3840x2160 (4K)")
+        AlertDialog.Builder(this).setTitle("Resolution").setItems(opts) { _, i ->
+            when (i) { 0 -> { comp.width = 1280; comp.height = 720 }; 1 -> { comp.width = 1920; comp.height = 1080 }; 2 -> { comp.width = 2560; comp.height = 1440 }; 3 -> { comp.width = 3840; comp.height = 2160 } }
+            Toast.makeText(this, "${comp.width}x${comp.height}", Toast.LENGTH_SHORT).show()
+        }.show()
+    }
+
+    private fun showFpsMenu() {
+        val opts = arrayOf("24 fps", "30 fps", "60 fps")
+        AlertDialog.Builder(this).setTitle("Frame Rate").setItems(opts) { _, i ->
+            comp.fps = when (i) { 0 -> 24; 2 -> 60; else -> 30 }
+            timeline.setComposition(comp)
+            Toast.makeText(this, "${comp.fps} fps", Toast.LENGTH_SHORT).show()
+        }.show()
+    }
+
+    private fun showExportDialog() {
+        val opts = arrayOf("Save Project (.aemobile)", "Export snapshot info")
+        AlertDialog.Builder(this).setTitle("Export / Save").setItems(opts) { _, i ->
+            when (i) {
+                0 -> { try { ProjectStore.saveProject(this, project); Toast.makeText(this, "Project saved", Toast.LENGTH_SHORT).show() } catch (e: Throwable) { Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show() } }
+                1 -> { Toast.makeText(this, "3D scene has ${scene.objects.size} objects. Use editor export for full video render.", Toast.LENGTH_LONG).show() }
+            }
+        }.show()
+    }
+
+    private fun showEffectsQuick() {
+        val layer = getSelectedLayer() ?: return
+        val effects = arrayOf("Glow", "Blur", "Shadow", "Chroma Key", "Remove all effects")
+        AlertDialog.Builder(this).setTitle("Effects (applies to layer)").setItems(effects) { _, i ->
+            pushUndoState()
+            when (i) {
+                0 -> layer.effects.add(EffectInstance(type = EffectType.GLOW))
+                1 -> layer.effects.add(EffectInstance(type = EffectType.GAUSSIAN_BLUR))
+                2 -> layer.effects.add(EffectInstance(type = EffectType.DROP_SHADOW))
+                3 -> layer.effects.add(EffectInstance(type = EffectType.CHROMA_KEY))
+                4 -> layer.effects.clear()
+            }
+            Toast.makeText(this, "Effect updated. Rendered in editor/export pipeline.", Toast.LENGTH_SHORT).show()
+        }.show()
+    }
+
+    private fun showAudioQuick() {
+        val names = comp.layers.filter { it.type == LayerType.AUDIO }.map { it.name }.toTypedArray()
+        if (names.isEmpty()) { Toast.makeText(this, "No audio layers in composition", Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(this).setTitle("Audio Layers").setItems(names, null).show()
+    }
+
+    private fun pickTexture(mat: Model3DData) {
+        try {
+            textureLauncher.launch(arrayOf("image/*"))
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Could not open image picker: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun toggleFullscreen() {
+        val top = findViewById<View>(R.id.topBar3d)
+        val left = findViewById<View>(R.id.left3dPanel)
+        val right = findViewById<View>(R.id.rightPanel3d)
+        val bottom = findViewById<View>(R.id.bottom3dArea)
+        val hidden = left.visibility != View.VISIBLE
+        val vis = if (hidden) View.VISIBLE else View.GONE
+        top.visibility = vis; left.visibility = vis; right.visibility = vis; bottom.visibility = vis
+    }
+
+    // ---------------- Timeline callbacks ----------------
+
+    override fun onTimeChanged(timeMs: Long) {
+        comp.currentTimeMs = timeMs
+        updateTime()
+        applyAnimationToScene()
+        glViewport.requestRender()
+        graph.invalidate()
+    }
+
+    override fun onLayerSelected(layerId: String?) {
+        selectedObjectId = layerId
+        scene.selectedObjectId = layerId
+        buildLayersList()
+        buildPropertiesPanel()
+        graph.setData(comp, getSelectedLayer(), graphProperty)
+        val overlay = findViewById<MotionPathOverlayView>(R.id.motionPathOverlay)
+        overlay.composition = comp
+        overlay.layer = getSelectedLayer()
+        overlay.invalidate()
+        glViewport.requestRender()
+    }
+
+    override fun onLayerMoved(layer: Layer) {
+        pushUndoState()
+        timeline.invalidate()
+    }
+}

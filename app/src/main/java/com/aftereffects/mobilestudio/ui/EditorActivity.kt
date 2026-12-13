@@ -73,6 +73,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
 
     private var importType: String = "image" // image, video, audio, model
     private var projectFilePath: String? = null
+    private var lastProjectFileMtime: Long = 0L
 
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -1569,6 +1570,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         val density = resources.displayMetrics.density
         fun dp(v:Int)=(v*density).toInt()
         val items = listOf(
+            "Open Full 3D Studio (Easy 3D & Animation)" to { open3DStudio() },
             "Add Camera" to { createCameraLayer() },
             "Add Light" to { addLightLayer() },
             "Add 3D Null Object" to { addNullLayer(); getSelectedLayer()?.is3d = true; refreshAll() },
@@ -2359,6 +2361,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     private fun showMoreMenu() {
         val items = arrayOf(
             "Import Image", "Import Video", "Import Audio", "Import 3D Model",
+            "Open 3D Studio (Easy 3D & Animation)",
             "Project Settings", "Save Project", "Export Frame as PNG", "Toggle Fullscreen Preview",
             "Workspace Layouts...", "Restore All Panels", "Reset Workspace"
         )
@@ -2368,15 +2371,23 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
                 1 -> pickImport("video")
                 2 -> pickImport("audio")
                 3 -> pickImport("model")
-                4 -> showProjectSettings()
-                5 -> saveProject()
-                6 -> exportSnapshot()
-                7 -> toggleFullscreenPreview()
-                8 -> showWorkspaceMenu()
-                9 -> restoreAllPanels()
-                10 -> { applyWorkspaceLayout(WorkspaceLayout(name = "Default")); Toast.makeText(this, "Workspace reset", Toast.LENGTH_SHORT).show() }
+                4 -> open3DStudio()
+                5 -> showProjectSettings()
+                6 -> saveProject()
+                7 -> exportSnapshot()
+                8 -> toggleFullscreenPreview()
+                9 -> showWorkspaceMenu()
+                10 -> restoreAllPanels()
+                11 -> { applyWorkspaceLayout(WorkspaceLayout(name = "Default")); Toast.makeText(this, "Workspace reset", Toast.LENGTH_SHORT).show() }
             }
         }.show()
+    }
+
+    private fun open3DStudio() {
+        saveProject()
+        val intent = Intent(this, com.aftereffects.mobilestudio.ui3d.Studio3DActivity::class.java)
+        intent.putExtra("project_path", projectFilePath ?: "")
+        startActivity(intent)
     }
 
     private fun showProjectSettings() {
@@ -2413,10 +2424,30 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         try {
             val file = ProjectStore.saveProject(this, project)
             projectFilePath = file.absolutePath
+            lastProjectFileMtime = file.lastModified()
             Toast.makeText(this, "Saved: ${file.name}", Toast.LENGTH_SHORT).show()
         } catch (e: Throwable) {
             Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val path = projectFilePath ?: return
+        try {
+            val f = File(path)
+            if (f.exists() && f.lastModified() > lastProjectFileMtime && lastProjectFileMtime > 0L) {
+                val loaded = ProjectStore.loadProjectByPath(path)
+                if (loaded != null) {
+                    project = loaded
+                    comp = project.activeComp() ?: comp
+                    project.activeCompositionId = comp.id
+                    lastProjectFileMtime = f.lastModified()
+                    refreshAll()
+                    Toast.makeText(this, "Project updated", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun openProjectPicker() {

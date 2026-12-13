@@ -61,6 +61,12 @@ class HomeActivity : AppCompatActivity() {
         findViewById<View>(R.id.cardImport).setOnClickListener {
             importMediaLauncher.launch(arrayOf("image/*", "video/*", "audio/*"))
         }
+        findViewById<View>(R.id.card3DStudio).setOnClickListener {
+            startActivity(Intent(this, com.aftereffects.mobilestudio.ui3d.Studio3DActivity::class.java))
+        }
+        findViewById<View>(R.id.cardSettingsHome).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
         findViewById<View>(R.id.btnHomeSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }

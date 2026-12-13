@@ -31,6 +31,11 @@ object KeyframeEngine {
         return Pair(x, y)
     }
 
+    fun getValue(layer: Layer, type: PropertyType, timeMs: Long, defaultValue: Float): Float {
+        val track = getTrack(layer, type) ?: return defaultValue
+        return evaluate(track, timeMs, defaultValue)
+    }
+
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
     private fun ease(t: Float, k0: Keyframe, k1: Keyframe): Float {
@@ -135,9 +140,11 @@ object KeyframeEngine {
         t.positionZ = getTrack(layer, PropertyType.POSITION_Z)?.let { evaluate(it, timeMs, t.positionZ) } ?: t.positionZ
         t.scaleX = getTrack(layer, PropertyType.SCALE_X)?.let { evaluate(it, timeMs, t.scaleX) } ?: t.scaleX
         t.scaleY = getTrack(layer, PropertyType.SCALE_Y)?.let { evaluate(it, timeMs, t.scaleY) } ?: t.scaleY
+        t.scaleZ = getTrack(layer, PropertyType.SCALE_Z)?.let { evaluate(it, timeMs, t.scaleZ) } ?: t.scaleZ
         t.rotation = getTrack(layer, PropertyType.ROTATION)?.let { evaluate(it, timeMs, t.rotation) } ?: t.rotation
         t.rotationX = getTrack(layer, PropertyType.ROTATION_X)?.let { evaluate(it, timeMs, t.rotationX) } ?: t.rotationX
         t.rotationY = getTrack(layer, PropertyType.ROTATION_Y)?.let { evaluate(it, timeMs, t.rotationY) } ?: t.rotationY
+        t.rotationZ = getTrack(layer, PropertyType.ROTATION_Z)?.let { evaluate(it, timeMs, t.rotationZ) } ?: t.rotationZ
         t.opacity = getTrack(layer, PropertyType.OPACITY)?.let { evaluate(it, timeMs, t.opacity) } ?: t.opacity
         t.anchorX = getTrack(layer, PropertyType.ANCHOR_X)?.let { evaluate(it, timeMs, t.anchorX) } ?: t.anchorX
         t.anchorY = getTrack(layer, PropertyType.ANCHOR_Y)?.let { evaluate(it, timeMs, t.anchorY) } ?: t.anchorY

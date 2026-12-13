@@ -271,6 +271,9 @@ data class Layer(
 
     // 3D model
     var modelPath: String? = null,
+    var modelData: Model3DData? = null,
+    var cameraData: CameraData? = null,
+    var lightData: LightData? = null,
 
     // Effects & masks
     var effects: MutableList<EffectInstance> = mutableListOf(),
@@ -354,4 +357,73 @@ data class RecentProjectEntry(
     var width: Int = 1920,
     var height: Int = 1080,
     var fps: Int = 30
+)
+
+// ---------------- 3D Studio models ----------------
+
+data class Model3DData(
+    var format: String = "obj", // obj, glb, gltf, fbx
+    var meshName: String = "",
+    var baseColor: Int = Color.parseColor("#7C4DFF"),
+    var roughness: Float = 0.5f,
+    var metallic: Float = 0.1f,
+    var opacity: Float = 1f,
+    var texturePath: String? = null,
+    var normalMapPath: String? = null,
+    var castShadows: Boolean = true,
+    var receiveShadows: Boolean = true,
+    var doubleSided: Boolean = false,
+    var // skeleton / character
+    bones: MutableList<Bone> = mutableListOf(),
+    var boneTracks: MutableList<BoneTrack> = mutableListOf(),
+    var clips: MutableList<AnimationClip> = mutableListOf(),
+    var activeClipId: String? = null
+)
+
+data class CameraData(
+    var fov: Float = 45f,
+    var near: Float = 0.1f,
+    var far: Float = 1000f,
+    var orbitDistance: Float = 8f,
+    var orbitYaw: Float = 20f,
+    var orbitPitch: Float = 15f,
+    var panX: Float = 0f,
+    var panY: Float = 1f,
+    var depthOfField: Boolean = false,
+    var focusDistance: Float = 8f,
+    var aperture: Float = 2.8f
+)
+
+data class LightData(
+    var type: String = "point", // point, directional, spot, ambient
+    var color: Int = Color.WHITE,
+    var intensity: Float = 1.0f,
+    var range: Float = 20f,
+    var castShadows: Boolean = true,
+    var spotAngle: Float = 45f
+)
+
+data class Bone(
+    var id: String = UUID.randomUUID().toString(),
+    var name: String = "Bone",
+    var parentId: String? = null,
+    var length: Float = 1f,
+    // bind pose
+    var posX: Float = 0f, var posY: Float = 0f, var posZ: Float = 0f,
+    var rotX: Float = 0f, var rotY: Float = 0f, var rotZ: Float = 0f
+)
+
+data class BoneTrack(
+    var boneId: String = "",
+    var property: String = "rotZ", // rotX/rotY/rotZ/posX/posY/posZ
+    var keyframes: MutableList<Keyframe> = mutableListOf()
+)
+
+data class AnimationClip(
+    var id: String = UUID.randomUUID().toString(),
+    var name: String = "Clip",
+    var durationMs: Long = 1000L,
+    var loop: Boolean = true,
+    var speed: Float = 1f,
+    var source: String = "builtin" // builtin, imported
 )
