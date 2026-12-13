@@ -364,10 +364,10 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         }
 
         // Drag handler for object manipulation
-        scene.onDrag = { dx, dy ->
-            val obj = scene.objects.find { it.id == selectedObjectId } ?: return@onDrag
-            if (obj.locked) return@onDrag
-            val layer = obj.layerRef ?: return@onDrag
+        scene.onDrag = dragHandler@{ dx, dy ->
+            val obj = scene.objects.find { it.id == selectedObjectId } ?: return@dragHandler
+            if (obj.locked) return@dragHandler
+            val layer = obj.layerRef ?: return@dragHandler
             when (gizmoMode) {
                 "move" -> {
                     obj.positionX += dx * 0.01f
@@ -779,8 +779,10 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             addDivider()
             addSectionTitle("Camera")
             val cam = layer.cameraData ?: CameraData().also { layer.cameraData = it }
-            addSliderRow("Zoom (FOV)", 10f, 120f, cam.zoom) { v -> cam.zoom = v; scene.cameraFov = v; glViewport.requestRender() }
-            addSliderRow("Depth of Field", 0f, 100f, cam.depthOfField) { v -> cam.depthOfField = v }
+            addSliderRow("Zoom (FOV)", 10f, 120f, cam.fov) { v -> cam.fov = v; scene.cameraFov = v; glViewport.requestRender() }
+            addToggleRow("Depth of Field", cam.depthOfField) { checked -> cam.depthOfField = checked }
+            addSliderRow("Focus Distance", 0.1f, 100f, cam.focusDistance) { v -> cam.focusDistance = v }
+            addSliderRow("Aperture", 0.5f, 22f, cam.aperture) { v -> cam.aperture = v }
             addActionRow("Camera Preset: Front", "Apply") { scene.cameraYaw = 0f; scene.cameraPitch = 0f; glViewport.requestRender() }
             addActionRow("Camera Preset: Top", "Apply") { scene.cameraYaw = 0f; scene.cameraPitch = 89f; glViewport.requestRender() }
             addActionRow("Camera Preset: Orbit 3/4", "Apply") { scene.cameraYaw = 35f; scene.cameraPitch = 20f; glViewport.requestRender() }
@@ -791,8 +793,8 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             addDivider()
             addSectionTitle("Light")
             val light = layer.lightData ?: LightData().also { layer.lightData = it }
-            addSliderRow("Intensity", 0f, 200f, light.intensity) { v -> light.intensity = v; scene.lightIntensity = v / 100f; glViewport.requestRender() }
-            addSliderRow("Radius", 10f, 1000f, light.radius) { v -> light.radius = v }
+            addSliderRow("Intensity", 0f, 200f, light.intensity * 100f) { v -> light.intensity = v / 100f; scene.lightIntensity = light.intensity; glViewport.requestRender() }
+            addSliderRow("Range", 1f, 200f, light.range) { v -> light.range = v }
             addColorRow("Light Color", light.color) { c -> light.color = c; glViewport.requestRender() }
             addToggleRow("Cast Shadows", light.castShadows) { checked -> light.castShadows = checked; scene.shadowsEnabled = checked; glViewport.requestRender() }
         }
@@ -842,8 +844,8 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         val valText = TextView(this).apply { text = String.format("%.1f", value); textSize = 11f; setTextColor(Color.parseColor("#B388FF")) }
         header.addView(name); header.addView(valText)
         val seek = SeekBar(this).apply {
-            max = 1000
-            progress = (((value - min) / (max - min)).coerceIn(0f, 1f) * 1000f).roundToInt()
+            this.max = 1000
+            this.progress = (((value - min) / (max - min)).coerceIn(0f, 1f) * 1000f).roundToInt()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
@@ -852,7 +854,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                     onChange(v)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) { timeline.invalidate(); graph.invalidate(); comp.modifiedAt = System.currentTimeMillis() }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { timeline.invalidate(); graph.invalidate(); project.modifiedAt = System.currentTimeMillis() }
             })
         }
         row.addView(header); row.addView(seek)
@@ -1015,7 +1017,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     private var keyClipboard: List<KeySnapshot> = emptyList()
 
     private fun copyKeyframes(layer: Layer) {
-        keyClipboard = layer.tracks.flatMap { t -> t.keyframes.map { KeySnapshot(t.property, it.timeMs, it.value, it.easing) } }
+        keyClipboard = layer.tracks.flatMap { t -> t.keyframes.map { KeySnapshot(t.propertyType, it.timeMs, it.value, it.easing) } }
     }
 
     private fun pasteKeyframes(layer: Layer) {
@@ -1054,7 +1056,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             val first = track.keyframes.first().value
             val lastTime = track.keyframes.maxOf { it.timeMs }
             if (lastTime < duration) {
-                KeyframeEngine.addKeyframe(layer, track.property, duration, first, track.keyframes.last().easing)
+                KeyframeEngine.addKeyframe(layer, track.propertyType, duration, first, track.keyframes.last().easing)
             }
         }
     }
