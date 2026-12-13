@@ -75,80 +75,86 @@ class SceneRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val s = scene
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        try {
+            val s = scene
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        // camera
-        val yaw = Math.toRadians(s.cameraYaw.toDouble())
-        val pitch = Math.toRadians(s.cameraPitch.toDouble())
-        val camX = (s.cameraDistance * cos(pitch) * sin(yaw) + s.cameraPanX).toFloat()
-        val camY = (s.cameraDistance * sin(pitch) + s.cameraPanY).toFloat()
-        val camZ = (s.cameraDistance * cos(pitch) * cos(yaw)).toFloat()
-        Matrix.setLookAtM(view, 0, camX, camY, camZ, s.cameraPanX, s.cameraPanY, 0f, 0f, 1f, 0f)
-        Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+            // camera
+            val yaw = Math.toRadians(s.cameraYaw.toDouble())
+            val pitch = Math.toRadians(s.cameraPitch.toDouble())
+            val camX = (s.cameraDistance * cos(pitch) * sin(yaw) + s.cameraPanX).toFloat()
+            val camY = (s.cameraDistance * sin(pitch) + s.cameraPanY).toFloat()
+            val camZ = (s.cameraDistance * cos(pitch) * cos(yaw)).toFloat()
+            Matrix.setLookAtM(view, 0, camX, camY, camZ, s.cameraPanX, s.cameraPanY, 0f, 0f, 1f, 0f)
+            Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
 
-        if (s.showGrid) drawGrid(vp)
-        drawAxes(vp)
+            if (s.showGrid) drawGrid(vp)
+            drawAxes(vp)
 
-        val lightDir = floatArrayOf(-0.4f, 0.8f, 0.6f)
-        normalize3(lightDir)
+            val lightDir = floatArrayOf(-0.4f, 0.8f, 0.6f)
+            normalize3(lightDir)
 
-        for (obj in s.objects) {
-            if (!obj.visible) continue
-            if (obj.isCamera || obj.isLight) {
-                drawObjectMarker(obj, vp)
-                continue
+            val objects = s.objects.toList()
+            for (obj in objects) {
+                try {
+                    if (!obj.visible) continue
+                    if (obj.isCamera || obj.isLight) {
+                        drawObjectMarker(obj, vp)
+                        continue
+                    }
+                    val mesh = obj.mesh ?: continue
+                    val gpu = getOrCreateGpuMesh(obj.id, mesh)
+
+                    Matrix.setIdentityM(model, 0)
+                    Matrix.translateM(model, 0, obj.positionX, obj.positionY, obj.positionZ)
+                    Matrix.rotateM(model, 0, obj.rotationX, 1f, 0f, 0f)
+                    Matrix.rotateM(model, 0, obj.rotationY, 0f, 1f, 0f)
+                    Matrix.rotateM(model, 0, obj.rotationZ, 0f, 0f, 1f)
+                    Matrix.scaleM(model, 0, obj.scaleX, obj.scaleY, obj.scaleZ)
+
+                    // normalize model size
+                    val ms = mesh.maxSize().coerceAtLeast(0.0001f)
+                    val normScale = 2f / ms
+                    Matrix.scaleM(model, 0, normScale, normScale, normScale)
+                    Matrix.translateM(model, 0, -mesh.centerX(), -mesh.minY, -mesh.centerZ())
+
+                    Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
+
+                    GLES20.glUseProgram(meshProgram)
+                    GLES20.glUniformMatrix4fv(meshMvpHandle, 1, false, mvp, 0)
+                    GLES20.glUniformMatrix4fv(meshModelHandle, 1, false, model, 0)
+
+                    val r = ((obj.baseColor shr 16) and 0xFF) / 255f
+                    val g = ((obj.baseColor shr 8) and 0xFF) / 255f
+                    val b = (obj.baseColor and 0xFF) / 255f
+                    GLES20.glUniform3f(meshColorHandle, r, g, b)
+                    GLES20.glUniform3f(meshLightDirHandle, lightDir[0], lightDir[1], lightDir[2])
+                    GLES20.glUniform1f(meshLightIntensityHandle, s.lightIntensity)
+
+                    gpu.posBuffer.position(0)
+                    GLES20.glEnableVertexAttribArray(meshPosHandle)
+                    GLES20.glVertexAttribPointer(meshPosHandle, 3, GLES20.GL_FLOAT, false, 0, gpu.posBuffer)
+
+                    gpu.normBuffer.position(0)
+                    GLES20.glEnableVertexAttribArray(meshNormHandle)
+                    GLES20.glVertexAttribPointer(meshNormHandle, 3, GLES20.GL_FLOAT, false, 0, gpu.normBuffer)
+
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gpu.vertexCount)
+
+                    GLES20.glDisableVertexAttribArray(meshPosHandle)
+                    GLES20.glDisableVertexAttribArray(meshNormHandle)
+
+                    // selection outline (wireframe-ish box)
+                    if (obj.id == s.selectedObjectId) {
+                        drawSelectionBox(obj, mesh, vp)
+                    }
+                } catch (_: Throwable) {
+                    // skip broken object, keep rendering others
+                }
             }
-            val mesh = obj.mesh ?: continue
-            val gpu = getOrCreateGpuMesh(obj.id, mesh)
-
-            Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, obj.positionX, obj.positionY, obj.positionZ)
-            Matrix.rotateM(model, 0, obj.rotationX, 1f, 0f, 0f)
-            Matrix.rotateM(model, 0, obj.rotationY, 0f, 1f, 0f)
-            Matrix.rotateM(model, 0, obj.rotationZ, 0f, 0f, 1f)
-            Matrix.scaleM(model, 0, obj.scaleX, obj.scaleY, obj.scaleZ)
-
-            // normalize model size
-            val ms = mesh.maxSize()
-            val normScale = 2f / ms
-            Matrix.scaleM(model, 0, normScale, normScale, normScale)
-            Matrix.translateM(model, 0, -mesh.centerX(), -mesh.minY, -mesh.centerZ())
-
-            Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
-
-            GLES20.glUseProgram(meshProgram)
-            GLES20.glUniformMatrix4fv(meshMvpHandle, 1, false, mvp, 0)
-            GLES20.glUniformMatrix4fv(meshModelHandle, 1, false, model, 0)
-
-            val r = ((obj.baseColor shr 16) and 0xFF) / 255f
-            val g = ((obj.baseColor shr 8) and 0xFF) / 255f
-            val b = (obj.baseColor and 0xFF) / 255f
-            GLES20.glUniform3f(meshColorHandle, r, g, b)
-            GLES20.glUniform3f(meshLightDirHandle, lightDir[0], lightDir[1], lightDir[2])
-            GLES20.glUniform1f(meshLightIntensityHandle, s.lightIntensity)
-
-            gpu.posBuffer.position(0)
-            GLES20.glEnableVertexAttribArray(meshPosHandle)
-            GLES20.glVertexAttribPointer(meshPosHandle, 3, GLES20.GL_FLOAT, false, 0, gpu.posBuffer)
-
-            gpu.normBuffer.position(0)
-            GLES20.glEnableVertexAttribArray(meshNormHandle)
-            GLES20.glVertexAttribPointer(meshNormHandle, 3, GLES20.GL_FLOAT, false, 0, gpu.normBuffer)
-
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gpu.vertexCount)
-
-            GLES20.glDisableVertexAttribArray(meshPosHandle)
-            GLES20.glDisableVertexAttribArray(meshNormHandle)
-
-            // selection outline (wireframe-ish box)
-            if (obj.id == s.selectedObjectId) {
-                drawSelectionBox(obj, mesh, vp)
-            }
+        } catch (_: Throwable) {
+            // never crash GL thread
         }
-
-        // draw object markers for camera/light
-        // done above
     }
 
     private fun drawGrid(vp: FloatArray) {

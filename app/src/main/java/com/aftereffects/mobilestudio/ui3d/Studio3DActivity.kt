@@ -107,14 +107,21 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     private val playRunnable = object : Runnable {
         override fun run() {
             if (!isPlaying) return
-            comp.currentTimeMs += comp.frameDurationMs()
-            if (comp.currentTimeMs >= comp.durationMs) comp.currentTimeMs = 0L
-            updateTime()
-            applyAnimationToScene()
-            glViewport.requestRender()
-            timeline.invalidate()
-            graph.invalidate()
-            handler.postDelayed(this, comp.frameDurationMs())
+            try {
+                val frameMs = comp.frameDurationMs().coerceAtLeast(16L)
+                comp.currentTimeMs += frameMs
+                if (comp.durationMs <= 0L) comp.durationMs = 1000L
+                if (comp.currentTimeMs >= comp.durationMs) comp.currentTimeMs = 0L
+                updateTime()
+                applyAnimationToScene()
+                glViewport.requestRender()
+                timeline.invalidate()
+                graph.invalidate()
+                handler.postDelayed(this, frameMs)
+            } catch (_: Throwable) {
+                isPlaying = false
+                try { findViewById<TextView>(R.id.btn3dPlay).text = "▶" } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -388,9 +395,16 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
 
     override fun onPause() {
         super.onPause()
-        glViewport.onPause()
         isPlaying = false
+        handler.removeCallbacks(playRunnable)
+        try { glViewport.onPause() } catch (_: Throwable) {}
         try { ProjectStore.saveProject(this, project) } catch (_: Throwable) {}
+    }
+
+    override fun onDestroy() {
+        isPlaying = false
+        handler.removeCallbacks(playRunnable)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -441,7 +455,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     }
 
     private fun rebuildSceneFromComp() {
-        scene.objects.clear()
+        val newObjs = mutableListOf<SceneObject3D>()
         for (layer in comp.layers) {
             if (layer.type == LayerType.MODEL_3D) {
                 val mesh = loadMeshForLayer(layer)
@@ -465,14 +479,15 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                     locked = layer.locked,
                     layerRef = layer
                 )
-                scene.objects.add(obj)
+                newObjs.add(obj)
                 if (selectedObjectId == null) selectedObjectId = obj.id
             } else if (layer.type == LayerType.CAMERA) {
-                scene.objects.add(SceneObject3D(layer.id, layer.name, null, 0f, 2f, 4f, isCamera = true, layerRef = layer, visible = layer.visible))
+                newObjs.add(SceneObject3D(layer.id, layer.name, null, 0f, 2f, 4f, isCamera = true, layerRef = layer, visible = layer.visible))
             } else if (layer.type == LayerType.LIGHT) {
-                scene.objects.add(SceneObject3D(layer.id, layer.name, null, 2f, 4f, 2f, isLight = true, layerRef = layer, visible = layer.visible))
+                newObjs.add(SceneObject3D(layer.id, layer.name, null, 2f, 4f, 2f, isLight = true, layerRef = layer, visible = layer.visible))
             }
         }
+        scene.objects = newObjs
         scene.selectedObjectId = selectedObjectId
         applyAnimationToScene()
         timeline.setComposition(comp)
@@ -790,7 +805,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             else -> MeshLoader.generatePlaceholder()
         }
         val obj = SceneObject3D(layer.id, layer.name, mesh, 0f, 0f, 0f, baseColor = preset.color, layerRef = layer)
-        scene.objects.add(obj)
+        scene.objects = scene.objects + obj
         selectedObjectId = obj.id
         scene.selectedObjectId = obj.id
         timeline.setComposition(comp)
@@ -856,7 +871,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         comp.layers.add(layer)
         val mesh = MeshLoader.load(this, uri.toString()) ?: MeshLoader.generatePlaceholder()
         val obj = SceneObject3D(layer.id, layer.name, mesh, 0f, 0f, 0f, baseColor = Color.parseColor("#B388FF"), layerRef = layer)
-        scene.objects.add(obj)
+        scene.objects = scene.objects + obj
         selectedObjectId = obj.id
         scene.selectedObjectId = obj.id
         timeline.setComposition(comp)
@@ -976,7 +991,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     private fun deleteLayer(layer: Layer) {
         pushUndoState()
         comp.layers.removeAll { it.id == layer.id }
-        scene.objects.removeAll { it.id == layer.id }
+        scene.objects = scene.objects.filterNot { it.id == layer.id }
         if (selectedObjectId == layer.id) { selectedObjectId = comp.layers.lastOrNull()?.id; scene.selectedObjectId = selectedObjectId }
         rebuildSceneFromComp(); buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
     }
@@ -1181,7 +1196,8 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
 
     private fun applyAnimationToScene() {
         val t = comp.currentTimeMs
-        for (obj in scene.objects) {
+        val objs = scene.objects.toList()
+        for (obj in objs) {
             val layer = obj.layerRef ?: continue
             if (!layer.visible) { obj.visible = false; continue }
             obj.visible = true
@@ -1194,16 +1210,6 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             obj.scaleX = (KeyframeEngine.getValue(layer, PropertyType.SCALE_X, t, layer.transform.scaleX) / 100f).coerceAtLeast(0.01f)
             obj.scaleY = (KeyframeEngine.getValue(layer, PropertyType.SCALE_Y, t, layer.transform.scaleY) / 100f).coerceAtLeast(0.01f)
             obj.scaleZ = (KeyframeEngine.getValue(layer, PropertyType.SCALE_Z, t, layer.transform.scaleZ) / 100f).coerceAtLeast(0.01f)
-            // keep model in sync
-            layer.transform.positionX = obj.positionX * 100f
-            layer.transform.positionY = obj.positionY * 100f
-            layer.transform.positionZ = obj.positionZ * 100f
-            layer.transform.rotationX = obj.rotationX
-            layer.transform.rotationY = obj.rotationY
-            layer.transform.rotationZ = obj.rotationZ
-            layer.transform.scaleX = obj.scaleX * 100f
-            layer.transform.scaleY = obj.scaleY * 100f
-            layer.transform.scaleZ = obj.scaleZ * 100f
         }
     }
 

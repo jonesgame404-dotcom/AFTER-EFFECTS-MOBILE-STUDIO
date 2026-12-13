@@ -117,7 +117,7 @@ class Scene3DState {
     var lightIntensity: Float = 1.0f
     var shadowsEnabled: Boolean = true
 
-    var objects: MutableList<SceneObject3D> = mutableListOf()
+    @Volatile var objects: List<SceneObject3D> = emptyList()
     var currentTimeMs: Long = 0L
 
     var onDrag: ((dx: Float, dy: Float) -> Unit)? = null
