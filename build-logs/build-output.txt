@@ -14,14 +14,14 @@ Calculating task graph as no cached configuration is available for tasks: assemb
 > Task :app:preDebugBuild UP-TO-DATE
 > Task :app:checkKotlinGradlePluginConfigurationErrors
 > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
-> Task :app:generateDebugResValues
 > Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
+> Task :app:createDebugCompatibleScreenManifests
 > Task :app:generateDebugResources
 > Task :app:mapDebugSourceSetPaths
-> Task :app:dataBindingMergeDependencyArtifactsDebug
-> Task :app:createDebugCompatibleScreenManifests
-> Task :app:extractDeepLinksDebug
 > Task :app:checkDebugAarMetadata
+> Task :app:dataBindingMergeDependencyArtifactsDebug
+> Task :app:extractDeepLinksDebug
 > Task :app:javaPreCompileDebug
 > Task :app:mergeDebugShaders
 > Task :app:compileDebugShaders NO-SOURCE
@@ -39,23 +39,33 @@ Calculating task graph as no cached configuration is available for tasks: assemb
 > Task :app:mergeDebugNativeLibs NO-SOURCE
 > Task :app:stripDebugDebugSymbols NO-SOURCE
 > Task :app:writeDebugAppMetadata
-> Task :app:writeDebugSigningConfigVersions
 > Task :app:checkDebugDuplicateClasses
-> Task :app:validateSigningDebug
+> Task :app:writeDebugSigningConfigVersions
 > Task :app:mergeDebugResources
-> Task :app:dataBindingGenBaseClassesDebug
-> Task :app:processDebugResources
+> Task :app:validateSigningDebug
 > Task :app:mergeLibDexDebug
+> Task :app:processDebugResources
+> Task :app:dataBindingGenBaseClassesDebug
 > Task :app:mergeExtDexDebug
 
 > Task :app:compileDebugKotlin FAILED
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui/EditorActivity.kt:2599:14 Platform declaration clash: The following declarations have the same JVM signature (onLayerSelected(Ljava/lang/String;)V):
-    fun onLayerSelected(layerId: String): Unit defined in com.aftereffects.mobilestudio.ui.EditorActivity
-    fun onLayerSelected(layerId: String?): Unit defined in com.aftereffects.mobilestudio.ui.EditorActivity
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui/EditorActivity.kt:2691:14 Platform declaration clash: The following declarations have the same JVM signature (onLayerSelected(Ljava/lang/String;)V):
-    fun onLayerSelected(layerId: String): Unit defined in com.aftereffects.mobilestudio.ui.EditorActivity
-    fun onLayerSelected(layerId: String?): Unit defined in com.aftereffects.mobilestudio.ui.EditorActivity
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1797083983798.json
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:368:81 Unresolved reference: @onDrag
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:369:35 Unresolved reference: @onDrag
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:370:47 Unresolved reference: @onDrag
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:444:34 Unresolved reference: propertyGraph
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:782:55 Unresolved reference: zoom
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:782:72 Unresolved reference: zoom
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:783:54 Type mismatch: inferred type is Boolean but Float was expected
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:783:98 Type mismatch: inferred type is Float but Boolean was expected
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:795:54 Unresolved reference: radius
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:795:75 Unresolved reference: radius
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:845:13 Val cannot be reassigned
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:845:19 The integer literal does not conform to the expected type Float
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:855:119 Unresolved reference: modifiedAt
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:1018:84 Unresolved reference: property
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:1057:57 Unresolved reference: property
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/Studio3DActivity.kt:1219:38 Unresolved reference: propertyGraph
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1797149211925.json
 
 FAILURE: Build failed with an exception.
 
@@ -264,6 +274,6 @@ Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilat
 	... 2 more
 
 
-BUILD FAILED in 1m 38s
+BUILD FAILED in 1m 39s
 31 actionable tasks: 31 executed
 Configuration cache entry stored.
