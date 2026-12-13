@@ -166,6 +166,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
 
         selectTool(ToolType.SELECT)
         refreshAll()
+        setupWorkspacePanelSystem()
         handler.postDelayed(autoSaveRunnable, 30000)
 
         // Apply animation preset if coming from home
@@ -2356,7 +2357,11 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     }
 
     private fun showMoreMenu() {
-        val items = arrayOf("Import Image", "Import Video", "Import Audio", "Import 3D Model", "Project Settings", "Save Project", "Export Frame as PNG", "Toggle Fullscreen Preview")
+        val items = arrayOf(
+            "Import Image", "Import Video", "Import Audio", "Import 3D Model",
+            "Project Settings", "Save Project", "Export Frame as PNG", "Toggle Fullscreen Preview",
+            "Workspace Layouts...", "Restore All Panels", "Reset Workspace"
+        )
         AlertDialog.Builder(this).setTitle("Menu").setItems(items) { _, which ->
             when (which) {
                 0 -> pickImport("image")
@@ -2367,6 +2372,9 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
                 5 -> saveProject()
                 6 -> exportSnapshot()
                 7 -> toggleFullscreenPreview()
+                8 -> showWorkspaceMenu()
+                9 -> restoreAllPanels()
+                10 -> { applyWorkspaceLayout(WorkspaceLayout(name = "Default")); Toast.makeText(this, "Workspace reset", Toast.LENGTH_SHORT).show() }
             }
         }.show()
     }
@@ -2742,4 +2750,646 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             }
         }.show()
     }
+
+    // ==================== WORKSPACE PANEL SYSTEM ====================
+
+    private lateinit var workspaceLayoutState: WorkspaceLayout
+    private var isRightPanelMaximized = false
+    private var isBottomMaximized = false
+    private var savedRightPanelWidth = -1
+    private var savedBottomHeight = -1
+    private var savedGraphHeight = -1
+    private var isRightPanelCollapsed = false
+    private var isGraphCollapsed = false
+
+    private fun setupWorkspacePanelSystem() {
+        workspaceLayoutState = WorkspaceManager.loadCurrent(this)
+        applyWorkspaceLayout(workspaceLayoutState)
+
+        // Resize handles
+        setupHorizontalResizeHandle(findViewById(R.id.resizeHandleRight), findViewById(R.id.rightPanel), isLeftSideHandle = true)
+        setupHorizontalResizeHandle(findViewById(R.id.resizeHandleLeft), findViewById(R.id.toolColumn), isLeftSideHandle = false)
+        setupVerticalResizeHandle(findViewById(R.id.resizeHandleBottom), findViewById(R.id.bottomArea), isTopHandle = true)
+        setupGraphResizeHandle()
+
+        // Right panel controls
+        findViewById<View>(R.id.btnPanelMinimize).setOnClickListener { minimizeRightPanel() }
+        findViewById<View>(R.id.btnPanelMaximize).setOnClickListener { toggleMaximizeRightPanel() }
+        findViewById<View>(R.id.btnPanelCollapse).setOnClickListener { toggleCollapseRightPanel() }
+        findViewById<View>(R.id.btnClosePanel).setOnClickListener { closeRightPanel() }
+        findViewById<View>(R.id.btnPanelDock).setOnClickListener { showDockMenuForRightPanel() }
+
+        // Bottom panel controls
+        findViewById<View>(R.id.btnBottomMinimize).setOnClickListener { minimizeBottomPanel() }
+        findViewById<View>(R.id.btnBottomMaximize).setOnClickListener { toggleMaximizeBottomPanel() }
+        findViewById<View>(R.id.btnBottomCollapse).setOnClickListener { toggleCollapseBottomPanel() }
+        findViewById<View>(R.id.btnBottomClose).setOnClickListener { closeBottomPanel() }
+        findViewById<View>(R.id.btnBottomDock).setOnClickListener { showDockMenuForBottomPanel() }
+
+        // Graph controls
+        findViewById<View>(R.id.btnGraphMinimize).setOnClickListener { minimizeGraphPanel() }
+        findViewById<View>(R.id.btnGraphCollapse).setOnClickListener { toggleCollapseGraphPanel() }
+        findViewById<View>(R.id.btnGraphClose).setOnClickListener { closeGraphPanel() }
+
+        // Double-tap headers to maximize
+        setupDoubleTap(findViewById(R.id.rightPanelHeader)) { toggleMaximizeRightPanel() }
+        setupDoubleTap(findViewById(R.id.timelineHeader)) { toggleMaximizeBottomPanel() }
+
+        // Draggable panel headers (dock by dragging)
+        setupPanelDragToDock(findViewById(R.id.rightPanelHeader), isRightPanel = true)
+        setupPanelDragToDock(findViewById(R.id.timelineHeader), isRightPanel = false)
+
+        // Floating panel
+        findViewById<View>(R.id.btnFloatingClose).setOnClickListener { dockFloatingPanelToRight() }
+        findViewById<View>(R.id.btnFloatingDock).setOnClickListener { dockFloatingPanelToRight() }
+        setupFloatingPanelDrag()
+
+        // Pinch-to-resize preview
+        setupPinchToZoomPreview()
+
+        // Restore visibility buttons from more menu (also allow reopen)
+        // Add long-press on workspace-related controls
+        findViewById<View>(R.id.btnSettings).setOnLongClickListener { showWorkspaceMenu(); true }
+    }
+
+    private fun setupHorizontalResizeHandle(handle: View, target: View, isLeftSideHandle: Boolean) {
+        var startX = 0f
+        var startWidth = 0
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startWidth = target.width
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - startX).toInt()
+                    val newWidth = if (isLeftSideHandle) (startWidth - dx) else (startWidth + dx)
+                    val clamped = newWidth.coerceIn(dp(120), dp(520))
+                    val lp = target.layoutParams
+                    lp.width = clamped
+                    target.layoutParams = lp
+                    if (target.id == R.id.rightPanel) workspaceLayoutState.rightPanelWidthPx = clamped
+                    if (target.id == R.id.toolColumn) workspaceLayoutState.leftToolsWidthPx = clamped
+                    saveWorkspaceState()
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun setupVerticalResizeHandle(handle: View, target: View, isTopHandle: Boolean) {
+        var startY = 0f
+        var startHeight = 0
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    startY = event.rawY
+                    startHeight = target.height
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = (event.rawY - startY).toInt()
+                    val newHeight = if (isTopHandle) (startHeight - dy) else (startHeight + dy)
+                    val maxH = (resources.displayMetrics.heightPixels * 0.75f).toInt()
+                    val clamped = newHeight.coerceIn(dp(90), maxH)
+                    val lp = target.layoutParams
+                    lp.height = clamped
+                    target.layoutParams = lp
+                    workspaceLayoutState.bottomHeightPx = clamped
+                    saveWorkspaceState()
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun setupGraphResizeHandle() {
+        val handle = findViewById<View>(R.id.resizeHandleGraph)
+        val target = findViewById<View>(R.id.graphArea)
+        var startY = 0f
+        var startHeight = 0
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { startY = event.rawY; startHeight = target.height; true }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = (event.rawY - startY).toInt()
+                    val newHeight = (startHeight - dy).coerceIn(dp(40), dp(320))
+                    val lp = target.layoutParams
+                    lp.height = newHeight
+                    target.layoutParams = lp
+                    workspaceLayoutState.graphHeightPx = newHeight
+                    saveWorkspaceState()
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun setupDoubleTap(view: View, onDoubleTap: () -> Unit) {
+        var lastTap = 0L
+        view.setOnClickListener {
+            val now = System.currentTimeMillis()
+            if (now - lastTap < 350) {
+                onDoubleTap()
+                lastTap = 0L
+            } else {
+                lastTap = now
+            }
+        }
+        // Also hook into child title area for double tap
+        view.isClickable = true
+    }
+
+    private fun setupPanelDragToDock(header: View, isRightPanel: Boolean) {
+        // Long-press the header to open dock/move menu (reliable on touch screens).
+        header.setOnLongClickListener {
+            if (isRightPanel) showDockMenuForRightPanel() else showDockMenuForBottomPanel()
+            true
+        }
+        // Also support drag gesture on the header title area by tracking touch movement.
+        var startRawX = 0f
+        var startRawY = 0f
+        var moved = false
+        header.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { startRawX = event.rawX; startRawY = event.rawY; moved = false; false }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = kotlin.math.abs(event.rawX - startRawX)
+                    val dy = kotlin.math.abs(event.rawY - startRawY)
+                    if (dx + dy > dp(24)) {
+                        moved = true
+                        showDockIndicators(true)
+                        val x = event.rawX; val y = event.rawY
+                        val w = resources.displayMetrics.widthPixels; val h = resources.displayMetrics.heightPixels
+                        setDockIndicatorActive(left = x < w * 0.2f, right = x > w * 0.8f, top = y < h * 0.2f, bottom = y > h * 0.8f)
+                    }
+                    moved
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        val x = event.rawX; val y = event.rawY
+                        val w = resources.displayMetrics.widthPixels; val h = resources.displayMetrics.heightPixels
+                        val left = x < w * 0.2f; val right = x > w * 0.8f
+                        val top = y < h * 0.2f; val bottom = y > h * 0.8f
+                        if (isRightPanel) {
+                            when { left -> dockRightPanelTo("LEFT"); right -> dockRightPanelTo("RIGHT"); else -> undockRightPanelToFloating() }
+                        } else {
+                            when { top -> dockBottomPanelToTop(); bottom -> dockBottomPanelToBottom(); else -> dockBottomPanelToBottom() }
+                        }
+                        showDockIndicators(false); moved = false; true
+                    } else { moved = false; false }
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> { showDockIndicators(false); moved = false; false }
+                else -> false
+            }
+        }
+    }
+
+    private fun showDockIndicators(show: Boolean) {
+        findViewById<View>(R.id.dockIndicatorOverlay).visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) setDockIndicatorActive(false, false, false, false)
+    }
+
+    private fun setDockIndicatorActive(left: Boolean, right: Boolean, top: Boolean, bottom: Boolean) {
+        findViewById<View>(R.id.dockIndicatorLeft).visibility = if (left) View.VISIBLE else View.INVISIBLE
+        findViewById<View>(R.id.dockIndicatorRight).visibility = if (right) View.VISIBLE else View.INVISIBLE
+        findViewById<View>(R.id.dockIndicatorTop).visibility = if (top) View.VISIBLE else View.INVISIBLE
+        findViewById<View>(R.id.dockIndicatorBottom).visibility = if (bottom) View.VISIBLE else View.INVISIBLE
+    }
+
+    private fun dockRightPanelTo(side: String) {
+        val panel = findViewById<LinearLayout>(R.id.rightPanel)
+        val handle = findViewById<View>(R.id.resizeHandleRight)
+        val floatingContent = findViewById<FrameLayout>(R.id.floatingPanelContent)
+        val rightStrip = findViewById<View>(R.id.rightStrip)
+        val mainRow = rightStrip.parent as? ViewGroup ?: return
+
+        // Remove from current parent (could be floating content or main row)
+        (panel.parent as? ViewGroup)?.removeView(panel)
+        (handle.parent as? ViewGroup)?.removeView(handle)
+        floatingContent.removeAllViews()
+        findViewById<View>(R.id.floatingPanel).visibility = View.GONE
+
+        // Restore layout params for docked mode
+        val widthPx = workspaceLayoutState.rightPanelWidthPx.takeIf { it > 0 } ?: dp(280)
+        panel.layoutParams = LinearLayout.LayoutParams(widthPx, ViewGroup.LayoutParams.MATCH_PARENT)
+        handle.layoutParams = LinearLayout.LayoutParams(dp(8), ViewGroup.LayoutParams.MATCH_PARENT)
+        handle.visibility = View.VISIBLE
+        panel.visibility = View.VISIBLE
+
+        val stripIndex = mainRow.indexOfChild(rightStrip)
+        if (side == "LEFT") {
+            val leftHandleIndex = mainRow.indexOfChild(findViewById(R.id.resizeHandleLeft))
+            val insertAt = if (leftHandleIndex >= 0) leftHandleIndex + 1 else 0
+            mainRow.addView(panel, insertAt)
+            mainRow.addView(handle, insertAt + 1)
+        } else {
+            val idx = if (stripIndex >= 0) stripIndex else mainRow.childCount
+            mainRow.addView(handle, idx)
+            mainRow.addView(panel, idx + 1)
+        }
+        workspaceLayoutState.rightPanelDock = side
+        workspaceLayoutState.rightPanelVisible = true
+        workspaceLayoutState.rightPanelMinimized = false
+        saveWorkspaceState()
+        Toast.makeText(this, "Panel docked $side", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun undockRightPanelToFloating() {
+        val panel = findViewById<LinearLayout>(R.id.rightPanel)
+        val handle = findViewById<View>(R.id.resizeHandleRight)
+        val parent = panel.parent as? ViewGroup
+        if (parent != null && parent.id != R.id.floatingPanelContent) {
+            parent.removeView(panel)
+        }
+        handle.visibility = View.GONE
+        val floating = findViewById<LinearLayout>(R.id.floatingPanel)
+        val content = findViewById<FrameLayout>(R.id.floatingPanelContent)
+        content.removeAllViews()
+        panel.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        content.addView(panel)
+        panel.visibility = View.VISIBLE
+        floating.visibility = View.VISIBLE
+        workspaceLayoutState.rightPanelDock = "FLOATING"
+        saveWorkspaceState()
+        Toast.makeText(this, "Panel undocked (floating). Drag header to move, ⇄ to dock.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun dockFloatingPanelToRight() {
+        dockRightPanelTo("RIGHT")
+    }
+
+    private fun dockBottomPanelToTop() {
+        // Move bottom area above main area
+        val root = findViewById<LinearLayout>(R.id.rootEditor)
+        val bottom = findViewById<View>(R.id.bottomArea)
+        val handle = findViewById<View>(R.id.resizeHandleBottom)
+        val mainAreaIndex = 2 // top bar + divider + main area
+        root.removeView(bottom); root.removeView(handle)
+        root.addView(handle, mainAreaIndex)
+        root.addView(bottom, mainAreaIndex + 1)
+        saveWorkspaceState()
+        Toast.makeText(this, "Timeline docked to top", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun dockBottomPanelToBottom() {
+        val root = findViewById<LinearLayout>(R.id.rootEditor)
+        val bottom = findViewById<View>(R.id.bottomArea)
+        val handle = findViewById<View>(R.id.resizeHandleBottom)
+        root.removeView(bottom); root.removeView(handle)
+        root.addView(handle)
+        root.addView(bottom)
+        saveWorkspaceState()
+        Toast.makeText(this, "Timeline docked to bottom", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun setupFloatingPanelDrag() {
+        val floating = findViewById<View>(R.id.floatingPanel)
+        val header = findViewById<View>(R.id.floatingPanelHeader)
+        var dx = 0f; var dy = 0f
+        header.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    dx = floating.x - event.rawX
+                    dy = floating.y - event.rawY
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    floating.x = (event.rawX + dx).coerceIn(0f, (resources.displayMetrics.widthPixels - floating.width).toFloat().coerceAtLeast(0f))
+                    floating.y = (event.rawY + dy).coerceIn(0f, (resources.displayMetrics.heightPixels - floating.height).toFloat().coerceAtLeast(0f))
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun setupPinchToZoomPreview() {
+        val container = findViewById<View>(R.id.previewContainer)
+        val scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                zoomLevel = (zoomLevel * detector.scaleFactor).coerceIn(0.25f, 4f)
+                workspaceLayoutState.previewZoom = zoomLevel
+                updateCompDrawRect()
+                previewInfo.text = "${(zoomLevel * 100).roundToInt()}%"
+                return true
+            }
+        })
+        container.setOnTouchListener { v, event ->
+            scaleDetector.onTouchEvent(event)
+            // If not scaling, let overlay handle it
+            if (!scaleDetector.isInProgress) {
+                overlayView.onTouchEvent(event)
+            } else true
+        }
+    }
+
+    private fun minimizeRightPanel() {
+        val panel = findViewById<View>(R.id.rightPanel)
+        panel.visibility = View.GONE
+        findViewById<View>(R.id.resizeHandleRight).visibility = View.GONE
+        findViewById<View>(R.id.floatingPanel).visibility = View.GONE
+        workspaceLayoutState.rightPanelMinimized = true
+        workspaceLayoutState.rightPanelVisible = false
+        saveWorkspaceState()
+        Toast.makeText(this, "Panel minimized. Reopen from More > Workspace / Layouts.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun closeRightPanel() {
+        val panel = findViewById<View>(R.id.rightPanel)
+        panel.visibility = View.GONE
+        findViewById<View>(R.id.resizeHandleRight).visibility = View.GONE
+        findViewById<View>(R.id.floatingPanel).visibility = View.GONE
+        workspaceLayoutState.rightPanelVisible = false
+        saveWorkspaceState()
+    }
+
+    private fun toggleMaximizeRightPanel() {
+        val panel = findViewById<View>(R.id.rightPanel)
+        val lp = panel.layoutParams
+        if (!isRightPanelMaximized) {
+            savedRightPanelWidth = panel.width
+            lp.width = (resources.displayMetrics.widthPixels * 0.55f).toInt()
+            panel.layoutParams = lp
+            isRightPanelMaximized = true
+        } else {
+            lp.width = if (savedRightPanelWidth > 0) savedRightPanelWidth else dp(280)
+            panel.layoutParams = lp
+            isRightPanelMaximized = false
+        }
+        saveWorkspaceState()
+    }
+
+    private fun toggleCollapseRightPanel() {
+        val scroll = findViewById<View>(R.id.effectsScroll)
+        val props = findViewById<View>(R.id.propertiesScroll)
+        val search = findViewById<View>(R.id.searchEffects)
+        isRightPanelCollapsed = !isRightPanelCollapsed
+        val v = if (isRightPanelCollapsed) View.GONE else View.VISIBLE
+        // only hide the currently relevant one
+        if (isRightPanelCollapsed) {
+            scroll.visibility = View.GONE
+            props.visibility = View.GONE
+            search.visibility = View.GONE
+            val lp = findViewById<View>(R.id.rightPanel).layoutParams
+            lp.height = dp(40)
+            findViewById<View>(R.id.rightPanel).layoutParams = lp
+        } else {
+            val lp = findViewById<View>(R.id.rightPanel).layoutParams
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            findViewById<View>(R.id.rightPanel).layoutParams = lp
+            if (panelTitle.text == "Effects & Presets") { scroll.visibility = View.VISIBLE; search.visibility = View.VISIBLE; props.visibility = View.GONE }
+            else { scroll.visibility = View.GONE; search.visibility = View.GONE; props.visibility = View.VISIBLE }
+        }
+        saveWorkspaceState()
+    }
+
+    private fun minimizeBottomPanel() {
+        val bottom = findViewById<View>(R.id.bottomArea)
+        val handle = findViewById<View>(R.id.resizeHandleBottom)
+        bottom.visibility = View.GONE
+        handle.visibility = View.GONE
+        workspaceLayoutState.bottomVisible = false
+        workspaceLayoutState.bottomMinimized = true
+        saveWorkspaceState()
+        Toast.makeText(this, "Timeline minimized. Reopen from More > Workspace.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun closeBottomPanel() {
+        findViewById<View>(R.id.bottomArea).visibility = View.GONE
+        findViewById<View>(R.id.resizeHandleBottom).visibility = View.GONE
+        workspaceLayoutState.bottomVisible = false
+        saveWorkspaceState()
+    }
+
+    private fun toggleMaximizeBottomPanel() {
+        val bottom = findViewById<View>(R.id.bottomArea)
+        val lp = bottom.layoutParams
+        if (!isBottomMaximized) {
+            savedBottomHeight = bottom.height
+            lp.height = (resources.displayMetrics.heightPixels * 0.7f).toInt()
+            bottom.layoutParams = lp
+            isBottomMaximized = true
+        } else {
+            lp.height = if (savedBottomHeight > 0) savedBottomHeight else dp(210)
+            bottom.layoutParams = lp
+            isBottomMaximized = false
+        }
+        saveWorkspaceState()
+    }
+
+    private fun toggleCollapseBottomPanel() {
+        val body = findViewById<View>(R.id.layerListScroll)
+        val timeline = findViewById<View>(R.id.timelineView)
+        val graph = findViewById<View>(R.id.graphArea)
+        val graphHandle = findViewById<View>(R.id.resizeHandleGraph)
+        val collapsed = body.visibility == View.VISIBLE
+        val v = if (collapsed) View.GONE else View.VISIBLE
+        body.visibility = v
+        timeline.visibility = v
+        // keep graph state
+        if (collapsed) {
+            val lp = findViewById<View>(R.id.bottomArea).layoutParams
+            lp.height = dp(34)
+            findViewById<View>(R.id.bottomArea).layoutParams = lp
+        } else {
+            val lp = findViewById<View>(R.id.bottomArea).layoutParams
+            lp.height = workspaceLayoutState.bottomHeightPx.takeIf { it > 0 } ?: dp(210)
+            findViewById<View>(R.id.bottomArea).layoutParams = lp
+            if (workspaceLayoutState.graphVisible) { graph.visibility = View.VISIBLE; graphHandle.visibility = View.VISIBLE }
+        }
+        saveWorkspaceState()
+    }
+
+    private fun minimizeGraphPanel() {
+        val graph = findViewById<View>(R.id.graphArea)
+        graph.visibility = View.GONE
+        findViewById<View>(R.id.resizeHandleGraph).visibility = View.GONE
+        workspaceLayoutState.graphVisible = false
+        saveWorkspaceState()
+    }
+
+    private fun closeGraphPanel() {
+        findViewById<View>(R.id.graphArea).visibility = View.GONE
+        findViewById<View>(R.id.resizeHandleGraph).visibility = View.GONE
+        workspaceLayoutState.graphVisible = false
+        saveWorkspaceState()
+    }
+
+    private fun toggleCollapseGraphPanel() {
+        val graph = findViewById<View>(R.id.graphArea)
+        val lp = graph.layoutParams
+        isGraphCollapsed = !isGraphCollapsed
+        if (isGraphCollapsed) {
+            savedGraphHeight = graph.height
+            lp.height = dp(24)
+            graph.layoutParams = lp
+        } else {
+            lp.height = if (savedGraphHeight > 0) savedGraphHeight else dp(90)
+            graph.layoutParams = lp
+        }
+        workspaceLayoutState.graphCollapsed = isGraphCollapsed
+        saveWorkspaceState()
+    }
+
+    private fun showDockMenuForRightPanel() {
+        val options = arrayOf("Dock Right", "Dock Left", "Undock (Floating)", "Reset Size", "Restore Panel")
+        AlertDialog.Builder(this).setTitle("Panel Position").setItems(options) { _, which ->
+            when (which) {
+                0 -> { findViewById<View>(R.id.rightPanel).visibility = View.VISIBLE; findViewById<View>(R.id.resizeHandleRight).visibility = View.VISIBLE; dockRightPanelTo("RIGHT") }
+                1 -> { findViewById<View>(R.id.rightPanel).visibility = View.VISIBLE; findViewById<View>(R.id.resizeHandleRight).visibility = View.VISIBLE; dockRightPanelTo("LEFT") }
+                2 -> undockRightPanelToFloating()
+                3 -> { val lp = findViewById<View>(R.id.rightPanel).layoutParams; lp.width = dp(280); findViewById<View>(R.id.rightPanel).layoutParams = lp; workspaceLayoutState.rightPanelWidthPx = dp(280); saveWorkspaceState() }
+                4 -> { findViewById<View>(R.id.rightPanel).visibility = View.VISIBLE; findViewById<View>(R.id.resizeHandleRight).visibility = View.VISIBLE; workspaceLayoutState.rightPanelVisible = true; workspaceLayoutState.rightPanelMinimized = false; saveWorkspaceState() }
+            }
+        }.show()
+    }
+
+    private fun showDockMenuForBottomPanel() {
+        val options = arrayOf("Dock Bottom", "Dock Top", "Reset Size", "Restore Panel", "Show Graph Panel")
+        AlertDialog.Builder(this).setTitle("Timeline Panel").setItems(options) { _, which ->
+            when (which) {
+                0 -> { findViewById<View>(R.id.bottomArea).visibility = View.VISIBLE; findViewById<View>(R.id.resizeHandleBottom).visibility = View.VISIBLE; dockBottomPanelToBottom(); workspaceLayoutState.bottomVisible = true }
+                1 -> { findViewById<View>(R.id.bottomArea).visibility = View.VISIBLE; findViewById<View>(R.id.resizeHandleBottom).visibility = View.VISIBLE; dockBottomPanelToTop(); workspaceLayoutState.bottomVisible = true }
+                2 -> { val lp = findViewById<View>(R.id.bottomArea).layoutParams; lp.height = dp(210); findViewById<View>(R.id.bottomArea).layoutParams = lp; workspaceLayoutState.bottomHeightPx = dp(210); saveWorkspaceState() }
+                3 -> { findViewById<View>(R.id.bottomArea).visibility = View.VISIBLE; findViewById<View>(R.id.resizeHandleBottom).visibility = View.VISIBLE; workspaceLayoutState.bottomVisible = true; workspaceLayoutState.bottomMinimized = false; saveWorkspaceState() }
+                4 -> { findViewById<View>(R.id.graphArea).visibility = View.VISIBLE; findViewById<View>(R.id.resizeHandleGraph).visibility = View.VISIBLE; workspaceLayoutState.graphVisible = true; saveWorkspaceState() }
+            }
+        }.show()
+    }
+
+    private fun showWorkspaceMenu() {
+        val options = arrayOf(
+            "Default Workspace",
+            "Animation Workspace",
+            "Effects Workspace",
+            "Text Workspace",
+            "3D Workspace",
+            "Audio Workspace",
+            "Save Current as Custom Layout",
+            "Load Custom Layout",
+            "Reset Workspace",
+            "Restore All Panels"
+        )
+        AlertDialog.Builder(this).setTitle("Workspace Layout").setItems(options) { _, which ->
+            when (which) {
+                0 -> applyWorkspaceLayout(WorkspaceLayout(name = "Default"))
+                1 -> applyWorkspaceLayout(WorkspaceManager.presets().first { it.name == "Animation" })
+                2 -> applyWorkspaceLayout(WorkspaceManager.presets().first { it.name == "Effects" })
+                3 -> applyWorkspaceLayout(WorkspaceManager.presets().first { it.name == "Text" })
+                4 -> applyWorkspaceLayout(WorkspaceManager.presets().first { it.name == "3D" })
+                5 -> applyWorkspaceLayout(WorkspaceManager.presets().first { it.name == "Audio" })
+                6 -> saveCustomWorkspaceDialog()
+                7 -> loadCustomWorkspaceDialog()
+                8 -> { applyWorkspaceLayout(WorkspaceLayout(name = "Default")); Toast.makeText(this, "Workspace reset", Toast.LENGTH_SHORT).show() }
+                9 -> restoreAllPanels()
+            }
+        }.show()
+    }
+
+    private fun saveCustomWorkspaceDialog() {
+        val input = EditText(this).apply { setText("My Workspace"); setTextColor(Color.WHITE); setPadding(32,32,32,32) }
+        AlertDialog.Builder(this).setTitle("Save Custom Layout").setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().ifBlank { "Custom ${System.currentTimeMillis() % 1000}" }
+                val l = workspaceLayoutState.copy(name = name)
+                WorkspaceManager.saveCustom(this, l)
+                WorkspaceManager.saveCurrent(this, l)
+                Toast.makeText(this, "Saved layout: $name", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun loadCustomWorkspaceDialog() {
+        val names = WorkspaceManager.loadCustomNames(this)
+        if (names.isEmpty()) { Toast.makeText(this, "No custom layouts saved", Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(this).setTitle("Load Custom Layout").setItems(names.toTypedArray()) { _, i ->
+            val l = WorkspaceManager.loadCustom(this, names[i])
+            if (l != null) { applyWorkspaceLayout(l); Toast.makeText(this, "Loaded ${l.name}", Toast.LENGTH_SHORT).show() }
+        }.show()
+    }
+
+    private fun restoreAllPanels() {
+        workspaceLayoutState.rightPanelVisible = true
+        workspaceLayoutState.rightPanelMinimized = false
+        workspaceLayoutState.bottomVisible = true
+        workspaceLayoutState.bottomMinimized = false
+        workspaceLayoutState.graphVisible = true
+        workspaceLayoutState.leftToolsVisible = true
+        workspaceLayoutState.rightPanelDock = "RIGHT"
+        applyWorkspaceLayout(workspaceLayoutState)
+        Toast.makeText(this, "All panels restored", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun applyWorkspaceLayout(layout: WorkspaceLayout) {
+        workspaceLayoutState = layout.copy()
+        val rightPanel = findViewById<View>(R.id.rightPanel)
+        val rightHandle = findViewById<View>(R.id.resizeHandleRight)
+        val bottom = findViewById<View>(R.id.bottomArea)
+        val bottomHandle = findViewById<View>(R.id.resizeHandleBottom)
+        val graph = findViewById<View>(R.id.graphArea)
+        val graphHandle = findViewById<View>(R.id.resizeHandleGraph)
+        val leftTools = findViewById<View>(R.id.toolColumn)
+        val leftHandle = findViewById<View>(R.id.resizeHandleLeft)
+
+        if (layout.rightPanelWidthPx > 0) { val lp = rightPanel.layoutParams; lp.width = layout.rightPanelWidthPx; rightPanel.layoutParams = lp }
+        if (layout.bottomHeightPx > 0) { val lp = bottom.layoutParams; lp.height = layout.bottomHeightPx; bottom.layoutParams = lp }
+        if (layout.graphHeightPx > 0) { val lp = graph.layoutParams; lp.height = layout.graphHeightPx; graph.layoutParams = lp }
+        if (layout.leftToolsWidthPx > 0) { val lp = leftTools.layoutParams; lp.width = layout.leftToolsWidthPx; leftTools.layoutParams = lp }
+
+        rightPanel.visibility = if (layout.rightPanelVisible && !layout.rightPanelMinimized) View.VISIBLE else View.GONE
+        rightHandle.visibility = if (layout.rightPanelVisible && !layout.rightPanelMinimized && layout.rightPanelDock != "FLOATING") View.VISIBLE else View.GONE
+        bottom.visibility = if (layout.bottomVisible && !layout.bottomMinimized) View.VISIBLE else View.GONE
+        bottomHandle.visibility = if (layout.bottomVisible && !layout.bottomMinimized) View.VISIBLE else View.GONE
+        graph.visibility = if (layout.graphVisible) View.VISIBLE else View.GONE
+        graphHandle.visibility = if (layout.graphVisible) View.VISIBLE else View.GONE
+        leftTools.visibility = if (layout.leftToolsVisible) View.VISIBLE else View.GONE
+        leftHandle.visibility = if (layout.leftToolsVisible) View.VISIBLE else View.GONE
+
+        if (layout.rightPanelDock == "FLOATING") {
+            if (workspaceLayoutState.rightPanelVisible) {
+                undockRightPanelToFloating()
+            } else {
+                findViewById<View>(R.id.floatingPanel).visibility = View.GONE
+                rightPanel.visibility = View.GONE
+                rightHandle.visibility = View.GONE
+            }
+        } else {
+            findViewById<View>(R.id.floatingPanel).visibility = View.GONE
+            if (layout.rightPanelVisible) {
+                if (layout.rightPanelDock == "LEFT") dockRightPanelTo("LEFT") else dockRightPanelTo("RIGHT")
+            } else {
+                (rightPanel.parent as? ViewGroup)?.removeView(rightPanel)
+                (rightHandle.parent as? ViewGroup)?.removeView(rightHandle)
+                // put it back in main row hidden so it can be restored
+                val mainRow = findViewById<View>(R.id.rightStrip).parent as ViewGroup
+                val idx = mainRow.indexOfChild(findViewById<View>(R.id.rightStrip))
+                val widthPx = layout.rightPanelWidthPx.takeIf { it > 0 } ?: dp(280)
+                rightPanel.layoutParams = LinearLayout.LayoutParams(widthPx, ViewGroup.LayoutParams.MATCH_PARENT)
+                rightHandle.layoutParams = LinearLayout.LayoutParams(dp(8), ViewGroup.LayoutParams.MATCH_PARENT)
+                if (idx >= 0) { mainRow.addView(rightHandle, idx); mainRow.addView(rightPanel, idx + 1) } else { mainRow.addView(rightHandle); mainRow.addView(rightPanel) }
+                rightPanel.visibility = View.GONE
+                rightHandle.visibility = View.GONE
+            }
+        }
+
+        zoomLevel = layout.previewZoom.coerceIn(0.25f, 4f)
+        overlayView.previewScale = zoomLevel
+        saveWorkspaceState()
+        previewImage.post { updateCompDrawRect(); requestRender() }
+    }
+
+    private fun saveWorkspaceState() {
+        try { WorkspaceManager.saveCurrent(this, workspaceLayoutState) } catch (_: Throwable) {}
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 }
