@@ -38,6 +38,9 @@ import kotlin.math.roundToInt
 class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListener, TimelineView.TimelineListener {
 
     private lateinit var previewImage: ImageView
+    private var lastRenderedBitmap: android.graphics.Bitmap? = null
+    private var eyedropperTargetEffect: EffectInstance? = null
+    private var eyedropperTargetParam: String = "keyColor" 
     private lateinit var overlayView: CompositionOverlayView
     private lateinit var timelineView: TimelineView
     private lateinit var graphEditorView: GraphEditorView
@@ -136,7 +139,79 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         renderEngine = RenderEngine(this)
 
         previewImage = findViewById(R.id.previewImage)
+        val eyedropperListener = View.OnTouchListener { v, event ->
+            val fx = eyedropperTargetEffect
+            if (fx != null && event.action == android.view.MotionEvent.ACTION_UP) {
+                val bmp = lastRenderedBitmap
+                if (bmp != null) {
+                    val ivW = v.width.toFloat().coerceAtLeast(1f)
+                    val ivH = v.height.toFloat().coerceAtLeast(1f)
+                    val bmpW = bmp.width.toFloat()
+                    val bmpH = bmp.height.toFloat()
+                    // fitCenter mapping (previewImage fills same area)
+                    val scale = minOf(ivW / bmpW, ivH / bmpH)
+                    val dw = bmpW * scale
+                    val dh = bmpH * scale
+                    val left = (ivW - dw) / 2f
+                    val top = (ivH - dh) / 2f
+                    val bx = ((event.x - left) / scale).toInt().coerceIn(0, bmp.width - 1)
+                    val by = ((event.y - top) / scale).toInt().coerceIn(0, bmp.height - 1)
+                    val sampled = bmp.getPixel(bx, by)
+                    val param = fx.params.find { it.name == eyedropperTargetParam } ?: fx.params.find { it.name == "keyColor" }
+                    if (param != null) {
+                        pushUndo()
+                        param.colorValue = sampled
+                        fx.params.find { it.name == "screenType" }?.selectedOption = 2
+                    }
+                    eyedropperTargetEffect = null
+                    Toast.makeText(this, "Key color sampled: #${Integer.toHexString(sampled).uppercase()}", Toast.LENGTH_SHORT).show()
+                    requestRender()
+                    refreshPropertiesPanel()
+                }
+                true
+            } else if (fx != null) {
+                true
+            } else {
+                false
+            }
+        }
+        previewImage.setOnTouchListener(eyedropperListener)
         overlayView = findViewById(R.id.overlayView)
+        overlayView.setOnTouchListener { v, event ->
+            val fx = eyedropperTargetEffect
+            if (fx != null && event.action == android.view.MotionEvent.ACTION_UP) {
+                val bmp = lastRenderedBitmap
+                if (bmp != null) {
+                    val ivW = v.width.toFloat().coerceAtLeast(1f)
+                    val ivH = v.height.toFloat().coerceAtLeast(1f)
+                    val bmpW = bmp.width.toFloat()
+                    val bmpH = bmp.height.toFloat()
+                    val scale = minOf(ivW / bmpW, ivH / bmpH)
+                    val dw = bmpW * scale
+                    val dh = bmpH * scale
+                    val left = (ivW - dw) / 2f
+                    val top = (ivH - dh) / 2f
+                    val bx = ((event.x - left) / scale).toInt().coerceIn(0, bmp.width - 1)
+                    val by = ((event.y - top) / scale).toInt().coerceIn(0, bmp.height - 1)
+                    val sampled = bmp.getPixel(bx, by)
+                    val param = fx.params.find { it.name == eyedropperTargetParam } ?: fx.params.find { it.name == "keyColor" }
+                    if (param != null) {
+                        pushUndo()
+                        param.colorValue = sampled
+                        fx.params.find { it.name == "screenType" }?.selectedOption = 2
+                    }
+                    eyedropperTargetEffect = null
+                    Toast.makeText(this, "Key color sampled: #${Integer.toHexString(sampled).uppercase()}", Toast.LENGTH_SHORT).show()
+                    requestRender()
+                    refreshPropertiesPanel()
+                }
+                true
+            } else if (fx != null) {
+                true
+            } else {
+                false
+            }
+        }
         timelineView = findViewById(R.id.timelineView)
         graphEditorView = findViewById(R.id.graphEditorView)
         timecodeText = findViewById(R.id.txtTimecode)
@@ -651,6 +726,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             try {
                 val bmp = renderEngine.renderFrame(comp, time, 0.5f)
                 handler.post {
+                    lastRenderedBitmap = bmp
                     previewImage.setImageBitmap(bmp)
                     pendingRender = false
                     lastRenderedTime = time
@@ -1401,6 +1477,10 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         enabledRow.addView(delBtn)
         propertiesContainer.addView(enabledRow)
 
+        if (fx.type == EffectType.CHROMA_KEY) {
+            addChromaKeyStudioControls(layer, fx)
+        }
+
         for (param in fx.params) {
             val label = TextView(this).apply {
                 text = "${param.displayName}: ${paramValueLabel(param)}"
@@ -1500,6 +1580,266 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             ParamType.BOOL -> if (p.boolValue) "On" else "Off"
             ParamType.OPTION -> p.options.getOrNull(p.selectedOption) ?: ""
             ParamType.POINT -> "${p.value}"
+        }
+    }
+
+    private fun addChromaKeyStudioControls(layer: Layer, fx: EffectInstance) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setBackgroundColor(Color.parseColor("#1E2A1E"))
+        }
+        val title = TextView(this).apply {
+            text = "Chroma Key Studio"
+            setTextColor(Color.parseColor("#9CFF9C"))
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        card.addView(title)
+
+        fun addRowLabel(text: String) {
+            card.addView(TextView(this).apply {
+                this.text = text
+                setTextColor(Color.parseColor("#AEDDae"))
+                textSize = 10f
+                setPadding(0, dp(10), 0, dp(4))
+            })
+        }
+
+        fun smallBtn(text: String, onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                this.text = text
+                setTextColor(Color.WHITE)
+                textSize = 10f
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                setBackgroundResource(R.drawable.bg_button_dark)
+                setOnClickListener { onClick() }
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                lp.marginEnd = dp(6)
+                lp.bottomMargin = dp(6)
+                layoutParams = lp
+            }
+        }
+
+        // Screen type presets
+        addRowLabel("KEY COLOR / SCREEN")
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        presetRow.addView(smallBtn("Green Screen") {
+            pushUndo()
+            fx.params.find { it.name == "keyColor" }?.colorValue = Color.parseColor("#00B140")
+            fx.params.find { it.name == "screenType" }?.selectedOption = 0
+            fx.params.find { it.name == "screenBalance" }?.value = 50f
+            requestRender(); refreshPropertiesPanel()
+        })
+        presetRow.addView(smallBtn("Blue Screen") {
+            pushUndo()
+            fx.params.find { it.name == "keyColor" }?.colorValue = Color.parseColor("#0047FF")
+            fx.params.find { it.name == "screenType" }?.selectedOption = 1
+            fx.params.find { it.name == "screenBalance" }?.value = 50f
+            requestRender(); refreshPropertiesPanel()
+        })
+        presetRow.addView(smallBtn("Custom") {
+            pushUndo()
+            fx.params.find { it.name == "screenType" }?.selectedOption = 2
+            val p = fx.params.find { it.name == "keyColor" }
+            if (p != null) showColorPicker(p) { requestRender(); refreshPropertiesPanel() } else { requestRender(); refreshPropertiesPanel() }
+        })
+        card.addView(presetRow)
+
+        val toolRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        toolRow.addView(smallBtn("Eyedropper (Pick from Preview)") {
+            eyedropperTargetEffect = fx
+            eyedropperTargetParam = "keyColor"
+            Toast.makeText(this, "Tap on the preview to sample the key color", Toast.LENGTH_LONG).show()
+        })
+        toolRow.addView(smallBtn("Sample +2") {
+            eyedropperTargetEffect = fx
+            val use2 = fx.params.find { it.name == "useSample2" }
+            val use3 = fx.params.find { it.name == "useSample3" }
+            if (use2 != null && !use2.boolValue) {
+                eyedropperTargetParam = "keyColor2"; use2.boolValue = true
+                Toast.makeText(this, "Tap preview to sample color 2", Toast.LENGTH_LONG).show()
+            } else if (use3 != null && !use3.boolValue) {
+                eyedropperTargetParam = "keyColor3"; use3.boolValue = true
+                Toast.makeText(this, "Tap preview to sample color 3", Toast.LENGTH_LONG).show()
+            } else {
+                eyedropperTargetParam = "keyColor2"
+                Toast.makeText(this, "Tap preview to resample color 2", Toast.LENGTH_LONG).show()
+            }
+        })
+        card.addView(toolRow)
+
+        // Preview modes
+        addRowLabel("PREVIEW MODE")
+        val previewRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val modes = listOf("Final" to 0, "Original" to 1, "Alpha" to 2, "Screen Matte" to 3, "Checker" to 4, "Split" to 5)
+        for ((label, idx) in modes) {
+            previewRow.addView(smallBtn(label) {
+                fx.params.find { it.name == "previewMode" }?.selectedOption = idx
+                requestRender(); refreshPropertiesPanel()
+            })
+        }
+        // wrap in horizontal scroll for small screens
+        val previewScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        previewScroll.addView(previewRow)
+        card.addView(previewScroll)
+
+        // Background replacement
+        addRowLabel("BACKGROUND REPLACEMENT")
+        val bgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bgRow.addView(smallBtn("Transparent") {
+            fx.params.find { it.name == "bgType" }?.selectedOption = 0
+            requestRender(); refreshPropertiesPanel()
+        })
+        bgRow.addView(smallBtn("Solid Color") {
+            fx.params.find { it.name == "bgType" }?.selectedOption = 1
+            val p = fx.params.find { it.name == "bgColor" }
+            if (p != null) showColorPicker(p) { requestRender(); refreshPropertiesPanel() } else { requestRender(); refreshPropertiesPanel() }
+        })
+        bgRow.addView(smallBtn("Checkerboard") {
+            fx.params.find { it.name == "bgType" }?.selectedOption = 2
+            requestRender(); refreshPropertiesPanel()
+        })
+        card.addView(bgRow)
+        val bgRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bgRow2.addView(smallBtn("Replace with Image") {
+            fx.params.find { it.name == "bgType" }?.selectedOption = 0
+            importBackgroundMediaForKey(layer, "image")
+        })
+        bgRow2.addView(smallBtn("Replace with Video") {
+            fx.params.find { it.name == "bgType" }?.selectedOption = 0
+            importBackgroundMediaForKey(layer, "video")
+        })
+        bgRow2.addView(smallBtn("3D Scene BG") {
+            fx.params.find { it.name == "bgType" }?.selectedOption = 0
+            open3DStudio()
+            Toast.makeText(this, "Add a 3D/background layer behind the keyed layer in the composition.", Toast.LENGTH_LONG).show()
+        })
+        card.addView(bgRow2)
+
+        // Matte / mask helpers
+        addRowLabel("MATTE / EDGE HELPERS")
+        val matteRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        matteRow.addView(smallBtn("Add Garbage Matte") {
+            addGarbageMatte(layer)
+        })
+        matteRow.addView(smallBtn("Add Holdout Matte") {
+            addHoldoutMatte(layer)
+        })
+        matteRow.addView(smallBtn("Invert Matte") {
+            val p = fx.params.find { it.name == "invertMatte" }
+            if (p != null) { p.boolValue = !p.boolValue; requestRender(); refreshPropertiesPanel() }
+        })
+        card.addView(matteRow)
+
+        val matteRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        matteRow2.addView(smallBtn("Reset Key Defaults") {
+            pushUndo()
+            val defaults = EffectRenderer.defaultParams(EffectType.CHROMA_KEY)
+            fx.params.clear()
+            fx.params.addAll(defaults)
+            requestRender(); refreshPropertiesPanel()
+        })
+        matteRow2.addView(smallBtn("Apply Preset: Studio Green") {
+            applyChromaPreset(fx, "studio_green"); requestRender(); refreshPropertiesPanel()
+        })
+        matteRow2.addView(smallBtn("Preset: Outdoor Blue") {
+            applyChromaPreset(fx, "outdoor_blue"); requestRender(); refreshPropertiesPanel()
+        })
+        card.addView(matteRow2)
+
+        val note = TextView(this).apply {
+            text = "Tip: place background image/video/3D layer below this keyed layer for replacement. Use Alpha/Screen Matte preview to refine Clip Black/White and edge controls."
+            setTextColor(Color.parseColor("#88AA88"))
+            textSize = 9f
+            setPadding(0, dp(8), 0, 0)
+        }
+        card.addView(note)
+
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(10)
+        card.layoutParams = lp
+        propertiesContainer.addView(card)
+    }
+
+    private fun importBackgroundMediaForKey(keyedLayer: Layer, type: String) {
+        when (type) {
+            "image" -> pickImport("image")
+            "video" -> pickImport("video")
+            else -> pickImport("image")
+        }
+        Toast.makeText(this, "Select a background $type. It will be added as a layer (place it below the keyed layer).", Toast.LENGTH_LONG).show()
+    }
+
+    private fun addGarbageMatte(layer: Layer) {
+        pushUndo()
+        val mask = Mask(
+            name = "Garbage Matte ${layer.masks.size + 1}",
+            vertices = mutableListOf(
+                MaskVertex(0.1f, 0.1f), MaskVertex(0.9f, 0.1f), MaskVertex(0.9f, 0.9f), MaskVertex(0.1f, 0.9f)
+            ),
+            mode = MaskMode.ADD,
+            feather = 8f,
+            opacity = 100f,
+            expansion = 0f,
+            inverted = false
+        )
+        layer.masks.add(mask)
+        requestRender()
+        Toast.makeText(this, "Garbage matte added. Use mask controls to shape it around the subject.", Toast.LENGTH_LONG).show()
+        refreshPropertiesPanel()
+    }
+
+    private fun addHoldoutMatte(layer: Layer) {
+        pushUndo()
+        val mask = Mask(
+            name = "Holdout Matte ${layer.masks.size + 1}",
+            vertices = mutableListOf(
+                MaskVertex(0.3f, 0.3f), MaskVertex(0.7f, 0.3f), MaskVertex(0.7f, 0.7f), MaskVertex(0.3f, 0.7f)
+            ),
+            mode = MaskMode.SUBTRACT,
+            feather = 4f,
+            opacity = 100f,
+            expansion = 0f,
+            inverted = false
+        )
+        layer.masks.add(mask)
+        requestRender()
+        Toast.makeText(this, "Holdout matte added (subtract mask). Adjust its shape to protect areas from keying.", Toast.LENGTH_LONG).show()
+        refreshPropertiesPanel()
+    }
+
+    private fun applyChromaPreset(fx: EffectInstance, preset: String) {
+        pushUndo()
+        fun set(name: String, value: Float? = null, color: Int? = null, option: Int? = null, bool: Boolean? = null) {
+            val p = fx.params.find { it.name == name } ?: return
+            if (value != null) p.value = value
+            if (color != null) p.colorValue = color
+            if (option != null) p.selectedOption = option
+            if (bool != null) p.boolValue = bool
+        }
+        when (preset) {
+            "studio_green" -> {
+                set("keyColor", color = Color.parseColor("#00B140"))
+                set("screenType", option = 0)
+                set("similarity", value = 38f); set("smoothness", value = 12f)
+                set("screenBalance", value = 50f); set("screenGain", value = 105f)
+                set("clipBlack", value = 8f); set("clipWhite", value = 75f)
+                set("matteFeather", value = 1.5f); set("edgeSoftness", value = 1f)
+                set("spillSuppression", value = 60f); set("decontaminate", value = 20f)
+            }
+            "outdoor_blue" -> {
+                set("keyColor", color = Color.parseColor("#1E5AA8"))
+                set("screenType", option = 1)
+                set("similarity", value = 42f); set("smoothness", value = 14f)
+                set("screenBalance", value = 45f); set("screenGain", value = 110f)
+                set("clipBlack", value = 10f); set("clipWhite", value = 72f)
+                set("matteFeather", value = 2f); set("edgeSoftness", value = 1.5f)
+                set("spillSuppression", value = 55f); set("decontaminate", value = 25f)
+            }
         }
     }
 

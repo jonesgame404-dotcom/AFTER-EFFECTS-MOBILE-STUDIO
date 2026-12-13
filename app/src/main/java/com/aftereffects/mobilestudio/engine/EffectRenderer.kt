@@ -106,8 +106,28 @@ object EffectRenderer {
             )
             EffectType.CHROMA_KEY -> mutableListOf(
                 EffectParam("keyColor", "Key Color", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.parseColor("#00FF00")),
-                EffectParam("tolerance", "Tolerance", 40f, 0f, 100f, 40f),
-                EffectParam("softness", "Edge Softness", 10f, 0f, 100f, 10f)
+                EffectParam("keyColor2", "Sample Color 2", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.parseColor("#00CC00")),
+                EffectParam("keyColor3", "Sample Color 3", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.parseColor("#22DD22")),
+                EffectParam("useSample2", "Use Sample 2", 0f, 0f, 1f, 0f, ParamType.BOOL, boolValue = false),
+                EffectParam("useSample3", "Use Sample 3", 0f, 0f, 1f, 0f, ParamType.BOOL, boolValue = false),
+                EffectParam("screenType", "Screen Type", 0f, 0f, 2f, 0f, ParamType.OPTION, options = listOf("Green Screen", "Blue Screen", "Custom"), selectedOption = 0),
+                EffectParam("similarity", "Similarity / Tolerance", 40f, 0f, 100f, 40f),
+                EffectParam("smoothness", "Smoothness", 10f, 0f, 100f, 10f),
+                EffectParam("screenBalance", "Screen Balance", 50f, 0f, 100f, 50f),
+                EffectParam("screenGain", "Screen Gain", 100f, 0f, 200f, 100f),
+                EffectParam("clipBlack", "Clip Black", 5f, 0f, 100f, 5f),
+                EffectParam("clipWhite", "Clip White", 80f, 0f, 100f, 80f),
+                EffectParam("matteContrast", "Matte Contrast", 0f, -100f, 100f, 0f),
+                EffectParam("matteFeather", "Matte Feather", 0f, 0f, 50f, 0f),
+                EffectParam("edgeThin", "Edge Thin / Choke", 0f, -20f, 20f, 0f),
+                EffectParam("edgeSoftness", "Edge Softness", 0f, 0f, 30f, 0f),
+                EffectParam("spillSuppression", "Spill Suppression", 50f, 0f, 100f, 50f),
+                EffectParam("decontaminate", "Decontaminate Edges", 0f, 0f, 100f, 0f),
+                EffectParam("lightWrap", "Light Wrap", 0f, 0f, 100f, 0f),
+                EffectParam("previewMode", "Preview Mode", 0f, 0f, 5f, 0f, ParamType.OPTION, options = listOf("Final Composite", "Original", "Alpha Matte", "Screen Matte", "Checkerboard", "Split Before/After"), selectedOption = 0),
+                EffectParam("bgType", "Background Replace", 0f, 0f, 3f, 0f, ParamType.OPTION, options = listOf("Transparent", "Solid Color", "Checkerboard", "Blur Original"), selectedOption = 0),
+                EffectParam("bgColor", "Background Color", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.BLACK),
+                EffectParam("invertMatte", "Invert Matte", 0f, 0f, 1f, 0f, ParamType.BOOL, boolValue = false)
             )
             EffectType.LUMA_KEY -> mutableListOf(
                 EffectParam("threshold", "Threshold", 50f, 0f, 100f, 50f),
@@ -183,7 +203,7 @@ object EffectRenderer {
         for (fx in layer.effects) {
             if (!fx.enabled) continue
             bmp = try {
-                applyOne(bmp, fx, timeMs, comp)
+                applyOne(bmp, fx, timeMs, comp, layer)
             } catch (_: Throwable) {
                 bmp
             }
@@ -196,7 +216,7 @@ object EffectRenderer {
     private fun pc(effect: EffectInstance, name: String, def: Int = Color.WHITE): Int = p(effect, name)?.colorValue ?: def
     private fun pi(effect: EffectInstance, name: String, def: Int = 0): Int = p(effect, name)?.selectedOption ?: def
 
-    private fun applyOne(src: Bitmap, fx: EffectInstance, timeMs: Long, comp: Composition): Bitmap {
+    private fun applyOne(src: Bitmap, fx: EffectInstance, timeMs: Long, comp: Composition, layer: Layer? = null): Bitmap {
         return when (fx.type) {
             EffectType.GAUSSIAN_BLUR -> gaussianBlur(src, pf(fx, "radius", 10f))
             EffectType.DIRECTIONAL_BLUR -> directionalBlur(src, pf(fx, "length", 15f), pf(fx, "angle", 0f))
@@ -220,7 +240,7 @@ object EffectRenderer {
             EffectType.CHROMATIC_ABERRATION -> chromaticAberration(src, pf(fx, "amount", 8f))
             EffectType.GLITCH -> glitch(src, pf(fx, "amount", 30f), pf(fx, "speed", 50f), timeMs)
             EffectType.VHS -> vhs(src, pf(fx, "amount", 50f), timeMs)
-            EffectType.CHROMA_KEY -> chromaKey(src, pc(fx, "keyColor", Color.GREEN), pf(fx, "tolerance", 40f), pf(fx, "softness", 10f))
+            EffectType.CHROMA_KEY -> chromaKey(src, fx, timeMs, layer)
             EffectType.LUMA_KEY -> lumaKey(src, pf(fx, "threshold", 50f), pf(fx, "feather", 10f))
             EffectType.COLOR_CORRECTION -> colorCorrection(src, pf(fx, "brightness", 0f), pf(fx, "contrast", 0f), pf(fx, "saturation", 0f))
             EffectType.CURVES -> curves(src, pf(fx, "gamma", 1f), pf(fx, "lift", 0f), pf(fx, "gain", 0f))
@@ -784,28 +804,305 @@ object EffectRenderer {
         return out
     }
 
-    private fun chromaKey(src: Bitmap, keyColor: Int, tolerance: Float, softness: Float): Bitmap {
+    private fun chromaKey(src: Bitmap, fx: EffectInstance, timeMs: Long, layer: Layer? = null): Bitmap {
         val w = src.width; val h = src.height
+        if (w <= 0 || h <= 0) return src
+
+        fun apf(name: String, def: Float): Float {
+            val base = p(fx, name)?.value ?: def
+            val l = layer ?: return base
+            val track = l.tracks.find { it.effectId == fx.id && it.paramName == name }
+            return if (track != null && track.keyframes.isNotEmpty()) KeyframeEngine.evaluate(track, timeMs, base) else base
+        }
+
+        // --- read params (backward compatible) ---
+        val screenType = pi(fx, "screenType", 0) // 0 green,1 blue,2 custom
+        var keyColor = pc(fx, "keyColor", when (screenType) { 1 -> Color.parseColor("#0047FF"); 2 -> Color.GREEN; else -> Color.parseColor("#00FF00") })
+        // If user picked screenType presets but didn't change color explicitly in old projects, respect screenType
+        if (screenType == 0 && p(fx, "keyColor") == null) keyColor = Color.parseColor("#00B140")
+        if (screenType == 1 && p(fx, "keyColor") == null) keyColor = Color.parseColor("#0047FF")
+
+        val key2 = pc(fx, "keyColor2", keyColor)
+        val key3 = pc(fx, "keyColor3", keyColor)
+        val useSample2 = p(fx, "useSample2")?.boolValue ?: false
+        val useSample3 = p(fx, "useSample3")?.boolValue ?: false
+
+        val similarity = apf("similarity", pf(fx, "tolerance", 40f)).coerceIn(0f, 100f)
+        val smoothness = apf("smoothness", pf(fx, "softness", 10f)).coerceIn(0f, 100f)
+        val screenBalance = apf("screenBalance", 50f).coerceIn(0f, 100f) / 100f
+        val screenGain = apf("screenGain", 100f).coerceIn(0f, 200f) / 100f
+        val clipBlack = apf("clipBlack", 5f).coerceIn(0f, 100f) / 100f
+        val clipWhite = apf("clipWhite", 80f).coerceIn(0f, 100f) / 100f
+        val matteContrast = apf("matteContrast", 0f).coerceIn(-100f, 100f)
+        val matteFeather = apf("matteFeather", 0f).coerceIn(0f, 50f)
+        val edgeThin = apf("edgeThin", 0f).coerceIn(-20f, 20f)
+        val edgeSoftness = apf("edgeSoftness", 0f).coerceIn(0f, 30f)
+        val spillSuppression = apf("spillSuppression", 50f).coerceIn(0f, 100f) / 100f
+        val decontaminate = apf("decontaminate", 0f).coerceIn(0f, 100f) / 100f
+        val lightWrap = apf("lightWrap", 0f).coerceIn(0f, 100f) / 100f
+        val previewMode = pi(fx, "previewMode", 0) // 0 final,1 original,2 alpha,3 screen matte,4 checker,5 split
+        val bgType = pi(fx, "bgType", 0) // 0 transparent,1 solid,2 checker,3 blur original
+        val bgColor = pc(fx, "bgColor", Color.BLACK)
+        val invertMatte = p(fx, "invertMatte")?.boolValue ?: false
+
         val pixels = IntArray(w * h)
         src.getPixels(pixels, 0, w, 0, 0, w, h)
-        val kr = Color.red(keyColor); val kg = Color.green(keyColor); val kb = Color.blue(keyColor)
-        val tol = tolerance * 2.55f
-        val soft = softness * 2.55f
+        val out = IntArray(w * h)
+        val alphaMatte = FloatArray(w * h)
+
+        val keys = mutableListOf(keyColor)
+        if (useSample2) keys.add(key2)
+        if (useSample3) keys.add(key3)
+
+        // similarity controls the cutoff distance; smoothness controls falloff width
+        val cutoff = (similarity / 100f) * 1.4f
+        val softness = (smoothness / 100f) * 0.8f + 0.001f
+
+        fun keyAlphaForColor(cr: Int, cg: Int, cb: Int, k: Int): Float {
+            val kr = Color.red(k) / 255f
+            val kg = Color.green(k) / 255f
+            val kb = Color.blue(k) / 255f
+            val r = cr / 255f; val g = cg / 255f; val b = cb / 255f
+
+            // Color difference in RGB, weighted by screen balance.
+            val dr = r - kr
+            val dg = g - kg
+            val db = b - kb
+            val dist = sqrt(dr * dr + dg * dg + db * db)
+
+            // Also use a screen-dominance metric (Keylight-like): for green screen, how much greener than rb.
+            val dominant = when (screenType) {
+                1 -> b - (r * screenBalance + g * (1f - screenBalance)) // blue screen
+                2 -> { // custom: use the max channel of key
+                    val kMax = max(kr, max(kg, kb))
+                    val cMax = max(r, max(g, b))
+                    cMax - ((r + g + b - cMax) / 2f) * (0.5f + (if (kMax > 0.001f) (kMax - (kr+kg+kb-kMax)/2f) else 0f))
+                }
+                else -> g - (r * (1f - screenBalance) + b * screenBalance) // green screen
+            }
+            val kDominant = when (screenType) {
+                1 -> kb - (kr * screenBalance + kg * (1f - screenBalance))
+                2 -> {
+                    val kMax = max(kr, max(kg, kb))
+                    kMax - ((kr + kg + kb - kMax) / 2f)
+                }
+                else -> kg - (kr * (1f - screenBalance) + kb * screenBalance)
+            }
+
+            // Combine: close to key color + strong dominant channel => keyed out
+            val domDiff = (kDominant - dominant)
+            val metric = (dist * 0.75f + domDiff.coerceAtLeast(0f) * 0.9f) * screenGain
+
+            return when {
+                metric < cutoff -> 0f
+                metric < cutoff + softness -> ((metric - cutoff) / softness).coerceIn(0f, 1f)
+                else -> 1f
+            }
+        }
+
+        // Pass 1: build matte + spill suppression
         for (i in pixels.indices) {
             val c = pixels[i]
-            val dr = Color.red(c) - kr
-            val dg = Color.green(c) - kg
-            val db = Color.blue(c) - kb
-            val dist = sqrt((dr * dr + dg * dg + db * db).toFloat())
-            val alpha = when {
-                dist < tol -> 0
-                dist < tol + soft -> ((dist - tol) / soft * 255).toInt().coerceIn(0, 255)
-                else -> Color.alpha(c)
+            val cr = Color.red(c); val cg = Color.green(c); val cb = Color.blue(c)
+            var a = 1f
+            for (k in keys) {
+                a = min(a, keyAlphaForColor(cr, cg, cb, k))
             }
-            val newAlpha = min(Color.alpha(c), alpha)
-            pixels[i] = Color.argb(newAlpha, Color.red(c), Color.green(c), Color.blue(c))
+            if (invertMatte) a = 1f - a
+            alphaMatte[i] = a
+
+            // spill suppression (despill)
+            var rr = cr.toFloat(); var gg = cg.toFloat(); var bb = cb.toFloat()
+            if (spillSuppression > 0f) {
+                when (screenType) {
+                    1 -> { // blue screen: reduce blue spill
+                        val limit = (rr + gg) / 2f
+                        if (bb > limit) bb = limit + (bb - limit) * (1f - spillSuppression)
+                    }
+                    else -> { // green/custom(default greenish)
+                        val limit = (rr * screenBalance + bb * (1f - screenBalance))
+                        if (gg > limit) gg = limit + (gg - limit) * (1f - spillSuppression)
+                    }
+                }
+            }
+
+            // edge decontamination: pull edge pixels toward neutral/despilled color
+            if (decontaminate > 0f && a > 0.01f && a < 0.99f) {
+                val edgeFactor = (1f - abs(a - 0.5f) * 2f) * decontaminate
+                when (screenType) {
+                    1 -> { val limit = (rr + gg) / 2f; if (bb > limit) bb = bb - (bb - limit) * edgeFactor }
+                    else -> { val limit = (rr + bb) / 2f; if (gg > limit) gg = gg - (gg - limit) * edgeFactor }
+                }
+            }
+
+            val origA = Color.alpha(c)
+            out[i] = Color.argb(origA, rr.toInt().coerceIn(0,255), gg.toInt().coerceIn(0,255), bb.toInt().coerceIn(0,255))
         }
-        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+
+        // Pass 2: matte refinement (clip black/white, contrast)
+        val clipW = max(clipWhite, clipBlack + 0.001f)
+        for (i in alphaMatte.indices) {
+            var a = alphaMatte[i]
+            // clip
+            a = ((a - clipBlack) / (clipW - clipBlack)).coerceIn(0f, 1f)
+            // contrast around 0.5
+            if (abs(matteContrast) > 0.001f) {
+                val c = 1f + matteContrast / 100f
+                a = ((a - 0.5f) * c + 0.5f).coerceIn(0f, 1f)
+            }
+            alphaMatte[i] = a
+        }
+
+        // Edge thin/choke (simple morphological erode/dilate on matte)
+        if (abs(edgeThin) >= 0.5f) {
+            val radius = abs(edgeThin).toInt().coerceIn(1, 10)
+            val erode = edgeThin > 0f
+            val tmp = alphaMatte.copyOf()
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    var v = tmp[y * w + x]
+                    var j = -radius
+                    while (j <= radius) {
+                        val nx = (x + j).coerceIn(0, w - 1)
+                        val ny = (y + j).coerceIn(0, h - 1)
+                        val s1 = tmp[y * w + nx]
+                        val s2 = tmp[ny * w + x]
+                        v = if (erode) min(v, min(s1, s2)) else max(v, max(s1, s2))
+                        j += 2
+                    }
+                    alphaMatte[y * w + x] = v
+                }
+            }
+        }
+
+        // Matte feather / edge softness via box blur on alpha
+        val featherRadius = ((matteFeather + edgeSoftness) / 4f).toInt().coerceIn(0, 12)
+        if (featherRadius > 0) {
+            val blurred = boxBlurFloat(alphaMatte, w, h, featherRadius)
+            for (i in alphaMatte.indices) alphaMatte[i] = blurred[i]
+        }
+
+        // Compose background
+        val bgPixels: IntArray? = when (bgType) {
+            1 -> IntArray(w * h) { bgColor } // solid
+            2 -> IntArray(w * h) { i -> // checkerboard
+                val x = i % w; val y = i / w
+                val size = 24
+                val light = ((x / size) + (y / size)) % 2 == 0
+                if (light) Color.argb(255, 190, 190, 190) else Color.argb(255, 130, 130, 130)
+            }
+            3 -> { // blurred original
+                val blurred = gaussianBlur(src, 18f)
+                val arr = IntArray(w * h)
+                blurred.getPixels(arr, 0, w, 0, 0, w, h)
+                arr
+            }
+            else -> null // transparent / composite (use original as bg for some preview modes)
+        }
+
+        // Build final output
+        val result = IntArray(w * h)
+        val splitX = w / 2
+        for (i in out.indices) {
+            val x = i % w
+            val a = alphaMatte[i].coerceIn(0f, 1f)
+            val fg = out[i]
+            val fgA = (Color.alpha(fg) * a).toInt().coerceIn(0, 255)
+            val fr = Color.red(fg); val fgC = Color.green(fg); val fb = Color.blue(fg)
+
+            val finalPixel = when (bgType) {
+                1, 2, 3 -> {
+                    val bg = bgPixels!![i]
+                    blendOver(Color.argb(fgA, fr, fgC, fb), bg)
+                }
+                else -> Color.argb(fgA, fr, fgC, fb) // transparent
+            }
+
+            val checker = run {
+                val y = i / w; val size = 24
+                val light = ((x / size) + (y / size)) % 2 == 0
+                if (light) Color.argb(255, 190, 190, 190) else Color.argb(255, 130, 130, 130)
+            }
+
+            val screenMatte = run {
+                // show where key is being removed
+                val m = (a * 255).toInt().coerceIn(0,255)
+                Color.argb(255, m, m, m)
+            }
+
+            val alphaView = run {
+                val m = (a * 255).toInt().coerceIn(0,255)
+                Color.argb(255, m, m, m)
+            }
+
+            result[i] = when (previewMode) {
+                1 -> pixels[i] // original
+                2 -> alphaView // alpha matte
+                3 -> screenMatte // screen matte
+                4 -> blendOver(Color.argb(fgA, fr, fgC, fb), checker) // checkerboard
+                5 -> if (x < splitX) pixels[i] else finalPixel // split before/after
+                else -> finalPixel // final composite
+            }
+
+            // light wrap: mix a bit of background into semi-transparent edges
+            if (lightWrap > 0f && a > 0.05f && a < 0.95f && previewMode != 1 && previewMode != 2 && previewMode != 3) {
+                val bg = when (bgType) { 1,2,3 -> bgPixels!![i]; 4 -> checker; else -> checker }
+                val wrapAmt = (1f - abs(a - 0.5f) * 2f) * lightWrap * 0.5f
+                result[i] = blendColors(result[i], bg, wrapAmt)
+            }
+        }
+
+        return Bitmap.createBitmap(result, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun boxBlurFloat(src: FloatArray, w: Int, h: Int, radius: Int): FloatArray {
+        if (radius <= 0) return src.copyOf()
+        val tmp = FloatArray(src.size)
+        val dst = FloatArray(src.size)
+        val div = radius * 2 + 1
+        // horizontal
+        for (y in 0 until h) {
+            var sum = 0f
+            for (kx in -radius..radius) sum += src[y * w + kx.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                tmp[y * w + x] = sum / div
+                val addX = (x + radius + 1).coerceIn(0, w - 1)
+                val subX = (x - radius).coerceIn(0, w - 1)
+                sum += src[y * w + addX] - src[y * w + subX]
+            }
+        }
+        // vertical
+        for (x in 0 until w) {
+            var sum = 0f
+            for (ky in -radius..radius) sum += tmp[ky.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) {
+                dst[y * w + x] = sum / div
+                val addY = (y + radius + 1).coerceIn(0, h - 1)
+                val subY = (y - radius).coerceIn(0, h - 1)
+                sum += tmp[addY * w + x] - tmp[subY * w + x]
+            }
+        }
+        return dst
+    }
+
+    private fun blendOver(fg: Int, bg: Int): Int {
+        val fa = Color.alpha(fg) / 255f
+        val ba = Color.alpha(bg) / 255f
+        val outA = fa + ba * (1f - fa)
+        if (outA <= 0f) return Color.TRANSPARENT
+        val r = ((Color.red(fg) * fa + Color.red(bg) * ba * (1f - fa)) / outA).toInt().coerceIn(0, 255)
+        val g = ((Color.green(fg) * fa + Color.green(bg) * ba * (1f - fa)) / outA).toInt().coerceIn(0, 255)
+        val b = ((Color.blue(fg) * fa + Color.blue(bg) * ba * (1f - fa)) / outA).toInt().coerceIn(0, 255)
+        return Color.argb((outA * 255).toInt().coerceIn(0, 255), r, g, b)
+    }
+
+    private fun blendColors(a: Int, b: Int, t: Float): Int {
+        val tt = t.coerceIn(0f, 1f)
+        val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * tt).toInt().coerceIn(0,255)
+        val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * tt).toInt().coerceIn(0,255)
+        val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * tt).toInt().coerceIn(0,255)
+        val al = (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * tt).toInt().coerceIn(0,255)
+        return Color.argb(al, r, g, bl)
     }
 
     private fun lumaKey(src: Bitmap, threshold: Float, feather: Float): Bitmap {
