@@ -145,7 +145,246 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         findViewById<View>(R.id.btnAddLight3d).setOnClickListener { addLight() }
         applyAnimationToScene()
         glViewport.requestRender()
+        setupWorkspacePanels()
     }
+
+    // ---------------- Workspace panel resizing/docking ----------------
+
+    private var leftPanelWidthPx = -1
+    private var rightPanelWidthPx = -1
+    private var bottomPanelHeightPx = -1
+    private var leftCollapsed = false
+    private var rightCollapsed = false
+    private var bottomCollapsed = false
+    private var leftMaxed = false
+    private var rightMaxed = false
+    private var bottomMaxed = false
+    private var leftHidden = false
+    private var rightHidden = false
+    private var bottomHidden = false
+
+    private fun prefs3d() = getSharedPreferences("ae_3d_workspace", MODE_PRIVATE)
+
+    private fun setupWorkspacePanels() {
+        val left = findViewById<View>(R.id.left3dPanel)
+        val right = findViewById<View>(R.id.rightPanel3d)
+        val bottom = findViewById<View>(R.id.bottom3dArea)
+        val handleLeft = findViewById<View>(R.id.handle3dLeft)
+        val handleRight = findViewById<View>(R.id.handle3dRight)
+        val handleBottom = findViewById<View>(R.id.handle3dBottom)
+
+        // restore saved sizes/state
+        val p = prefs3d()
+        leftPanelWidthPx = p.getInt("left_w", -1)
+        rightPanelWidthPx = p.getInt("right_w", -1)
+        bottomPanelHeightPx = p.getInt("bottom_h", -1)
+        leftCollapsed = p.getBoolean("left_collapsed", false)
+        rightCollapsed = p.getBoolean("right_collapsed", false)
+        bottomCollapsed = p.getBoolean("bottom_collapsed", false)
+        leftHidden = p.getBoolean("left_hidden", false)
+        rightHidden = p.getBoolean("right_hidden", false)
+        bottomHidden = p.getBoolean("bottom_hidden", false)
+
+        if (leftPanelWidthPx > 0) setViewWidth(left, leftPanelWidthPx)
+        if (rightPanelWidthPx > 0) setViewWidth(right, rightPanelWidthPx)
+        if (bottomPanelHeightPx > 0) setViewHeight(bottom, bottomPanelHeightPx)
+
+        attachHorizontalResize(handleLeft, left, true)
+        attachHorizontalResize(handleRight, right, false)
+        attachVerticalResize(handleBottom, bottom)
+
+        findViewById<View>(R.id.btnLeftCollapse3d).setOnClickListener { toggleCollapseLeft() }
+        findViewById<View>(R.id.btnLeftMax3d).setOnClickListener { toggleMaxLeft() }
+        findViewById<View>(R.id.btnLeftClose3d).setOnClickListener { hidePanelLeft(true) }
+        findViewById<View>(R.id.btnRightCollapse3d).setOnClickListener { toggleCollapseRight() }
+        findViewById<View>(R.id.btnRightMax3d).setOnClickListener { toggleMaxRight() }
+        findViewById<View>(R.id.btnRightClose3d).setOnClickListener { hidePanelRight(true) }
+        findViewById<View>(R.id.btnBottomCollapse3d).setOnClickListener { toggleCollapseBottom() }
+        findViewById<View>(R.id.btnBottomMax3d).setOnClickListener { toggleMaxBottom() }
+        findViewById<View>(R.id.btnBottomClose3d).setOnClickListener { hidePanelBottom(true) }
+
+        // double-tap headers to maximize/restore
+        attachDoubleTap(findViewById(R.id.tab3dModels), onSingle = { /* keep models tab */ }) { toggleMaxLeft() }
+        attachDoubleTap(findViewById(R.id.headerRight3d)) { toggleMaxRight() }
+        attachDoubleTap(findViewById(R.id.headerBottom3d)) { toggleMaxBottom() }
+
+        // long-press for panel options
+        findViewById<View>(R.id.headerRight3d).setOnLongClickListener { showPanelOptions("right"); true }
+        findViewById<View>(R.id.headerBottom3d).setOnLongClickListener { showPanelOptions("bottom"); true }
+        findViewById<View>(R.id.tab3dModels).setOnLongClickListener { showPanelOptions("left"); true }
+
+        findViewById<View>(R.id.btn3dLayout).setOnClickListener { showWorkspaceLayoutMenu() }
+
+        applyPanelVisibilityState()
+    }
+
+    private fun setViewWidth(v: View, px: Int) { val lp = v.layoutParams; lp.width = px; v.layoutParams = lp }
+    private fun setViewHeight(v: View, px: Int) { val lp = v.layoutParams; lp.height = px; v.layoutParams = lp }
+
+    private fun attachHorizontalResize(handle: View, panel: View, leftSide: Boolean) {
+        var startX = 0f
+        var startWidth = 0
+        handle.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { startX = ev.rawX; startWidth = panel.width; true }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - startX
+                    val newW = if (leftSide) (startWidth + dx).toInt() else (startWidth - dx).toInt()
+                    val clamped = newW.coerceIn(dp(120), dp(520))
+                    setViewWidth(panel, clamped)
+                    if (leftSide) leftPanelWidthPx = clamped else rightPanelWidthPx = clamped
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { saveWorkspaceState(); true }
+                else -> false
+            }
+        }
+    }
+
+    private fun attachVerticalResize(handle: View, panel: View) {
+        var startY = 0f
+        var startH = 0
+        handle.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { startY = ev.rawY; startH = panel.height; true }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = startY - ev.rawY
+                    val newH = (startH + dy).toInt().coerceIn(dp(80), dp(520))
+                    setViewHeight(panel, newH)
+                    bottomPanelHeightPx = newH
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { saveWorkspaceState(); true }
+                else -> false
+            }
+        }
+    }
+
+    private fun attachDoubleTap(view: View, onSingle: (() -> Unit)? = null, onDoubleTap: () -> Unit) {
+        var last = 0L
+        view.setOnClickListener {
+            val now = System.currentTimeMillis()
+            if (now - last < 350) { onDoubleTap(); last = 0L } else { last = now; onSingle?.invoke() }
+        }
+    }
+
+    private fun setPanelContentVisible(panelId: Int, visible: Boolean) {
+        val panel = findViewById<LinearLayout>(panelId)
+        for (i in 1 until panel.childCount) {
+            panel.getChildAt(i).visibility = if (visible) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun toggleCollapseLeft() {
+        leftCollapsed = !leftCollapsed
+        val panel = findViewById<View>(R.id.left3dPanel)
+        setPanelContentVisible(R.id.left3dPanel, !leftCollapsed)
+        if (leftCollapsed) { setViewWidth(panel, dp(56)) } else { setViewWidth(panel, if (leftPanelWidthPx > 0) leftPanelWidthPx else dp(210)) }
+        saveWorkspaceState()
+    }
+    private fun toggleCollapseRight() {
+        rightCollapsed = !rightCollapsed
+        val panel = findViewById<View>(R.id.rightPanel3d)
+        setPanelContentVisible(R.id.rightPanel3d, !rightCollapsed)
+        if (rightCollapsed) { setViewWidth(panel, dp(56)) } else { setViewWidth(panel, if (rightPanelWidthPx > 0) rightPanelWidthPx else dp(270)) }
+        saveWorkspaceState()
+    }
+    private fun toggleCollapseBottom() {
+        bottomCollapsed = !bottomCollapsed
+        val panel = findViewById<View>(R.id.bottom3dArea)
+        setPanelContentVisible(R.id.bottom3dArea, !bottomCollapsed)
+        if (bottomCollapsed) { setViewHeight(panel, dp(34)) } else { setViewHeight(panel, if (bottomPanelHeightPx > 0) bottomPanelHeightPx else dp(180)) }
+        saveWorkspaceState()
+    }
+
+    private fun toggleMaxLeft() { leftMaxed = !leftMaxed; if (leftMaxed) { rightMaxed = false; bottomMaxed = false; hidePanelRight(false); hidePanelBottom(false); setViewWidth(findViewById(R.id.left3dPanel), dp(420)) } else { restorePanelsFromMax() }; saveWorkspaceState() }
+    private fun toggleMaxRight() { rightMaxed = !rightMaxed; if (rightMaxed) { leftMaxed = false; bottomMaxed = false; hidePanelLeft(false); hidePanelBottom(false); setViewWidth(findViewById(R.id.rightPanel3d), dp(420)) } else { restorePanelsFromMax() }; saveWorkspaceState() }
+    private fun toggleMaxBottom() { bottomMaxed = !bottomMaxed; if (bottomMaxed) { leftMaxed = false; rightMaxed = false; hidePanelLeft(false); hidePanelRight(false); setViewHeight(findViewById(R.id.bottom3dArea), dp(360)) } else { restorePanelsFromMax() }; saveWorkspaceState() }
+
+    private fun restorePanelsFromMax() {
+        leftMaxed = false; rightMaxed = false; bottomMaxed = false
+        leftHidden = false; rightHidden = false; bottomHidden = false
+        leftCollapsed = false; rightCollapsed = false; bottomCollapsed = false
+        applyPanelVisibilityState()
+        setViewWidth(findViewById(R.id.left3dPanel), if (leftPanelWidthPx > 0) leftPanelWidthPx else dp(210))
+        setViewWidth(findViewById(R.id.rightPanel3d), if (rightPanelWidthPx > 0) rightPanelWidthPx else dp(270))
+        setViewHeight(findViewById(R.id.bottom3dArea), if (bottomPanelHeightPx > 0) bottomPanelHeightPx else dp(180))
+    }
+
+    private fun hidePanelLeft(hide: Boolean) { leftHidden = hide; findViewById<View>(R.id.left3dPanel).visibility = if (hide) View.GONE else View.VISIBLE; findViewById<View>(R.id.handle3dLeft).visibility = if (hide) View.GONE else View.VISIBLE; saveWorkspaceState() }
+    private fun hidePanelRight(hide: Boolean) { rightHidden = hide; findViewById<View>(R.id.rightPanel3d).visibility = if (hide) View.GONE else View.VISIBLE; findViewById<View>(R.id.handle3dRight).visibility = if (hide) View.GONE else View.VISIBLE; saveWorkspaceState() }
+    private fun hidePanelBottom(hide: Boolean) { bottomHidden = hide; findViewById<View>(R.id.bottom3dArea).visibility = if (hide) View.GONE else View.VISIBLE; findViewById<View>(R.id.handle3dBottom).visibility = if (hide) View.GONE else View.VISIBLE; saveWorkspaceState() }
+
+    private fun applyPanelVisibilityState() {
+        findViewById<View>(R.id.left3dPanel).visibility = if (leftHidden) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.handle3dLeft).visibility = if (leftHidden) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.rightPanel3d).visibility = if (rightHidden) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.handle3dRight).visibility = if (rightHidden) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.bottom3dArea).visibility = if (bottomHidden) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.handle3dBottom).visibility = if (bottomHidden) View.GONE else View.VISIBLE
+        setPanelContentVisible(R.id.left3dPanel, !leftCollapsed)
+        setPanelContentVisible(R.id.rightPanel3d, !rightCollapsed)
+        setPanelContentVisible(R.id.bottom3dArea, !bottomCollapsed)
+        if (leftCollapsed && !leftHidden) setViewWidth(findViewById(R.id.left3dPanel), dp(56))
+        if (rightCollapsed && !rightHidden) setViewWidth(findViewById(R.id.rightPanel3d), dp(56))
+        if (bottomCollapsed && !bottomHidden) setViewHeight(findViewById(R.id.bottom3dArea), dp(34))
+    }
+
+    private fun showPanelOptions(which: String) {
+        val items = arrayOf("Collapse / Expand", "Maximize / Restore", "Close", "Restore Panel", "Reset Panel Size")
+        AlertDialog.Builder(this).setTitle("Panel Options").setItems(items) { _, i ->
+            when (which) {
+                "left" -> when (i) { 0 -> toggleCollapseLeft(); 1 -> toggleMaxLeft(); 2 -> hidePanelLeft(true); 3 -> { hidePanelLeft(false); leftCollapsed = false; setPanelContentVisible(R.id.left3dPanel, true); setViewWidth(findViewById(R.id.left3dPanel), if (leftPanelWidthPx>0) leftPanelWidthPx else dp(210)); saveWorkspaceState() }; 4 -> { leftPanelWidthPx = dp(210); leftCollapsed = false; setPanelContentVisible(R.id.left3dPanel, true); setViewWidth(findViewById(R.id.left3dPanel), leftPanelWidthPx); saveWorkspaceState() } }
+                "right" -> when (i) { 0 -> toggleCollapseRight(); 1 -> toggleMaxRight(); 2 -> hidePanelRight(true); 3 -> { hidePanelRight(false); rightCollapsed = false; setPanelContentVisible(R.id.rightPanel3d, true); setViewWidth(findViewById(R.id.rightPanel3d), if (rightPanelWidthPx>0) rightPanelWidthPx else dp(270)); saveWorkspaceState() }; 4 -> { rightPanelWidthPx = dp(270); rightCollapsed = false; setPanelContentVisible(R.id.rightPanel3d, true); setViewWidth(findViewById(R.id.rightPanel3d), rightPanelWidthPx); saveWorkspaceState() } }
+                "bottom" -> when (i) { 0 -> toggleCollapseBottom(); 1 -> toggleMaxBottom(); 2 -> hidePanelBottom(true); 3 -> { hidePanelBottom(false); bottomCollapsed = false; setPanelContentVisible(R.id.bottom3dArea, true); setViewHeight(findViewById(R.id.bottom3dArea), if (bottomPanelHeightPx>0) bottomPanelHeightPx else dp(180)); saveWorkspaceState() }; 4 -> { bottomPanelHeightPx = dp(180); bottomCollapsed = false; setPanelContentVisible(R.id.bottom3dArea, true); setViewHeight(findViewById(R.id.bottom3dArea), bottomPanelHeightPx); saveWorkspaceState() } }
+            }
+        }.show()
+    }
+
+    private fun showWorkspaceLayoutMenu() {
+        val items = arrayOf("Default 3D Workspace", "Animation Workspace", "Modeling Workspace", "Preview Workspace", "Restore All Panels", "Reset Workspace", "Save Current Layout")
+        AlertDialog.Builder(this).setTitle("3D Workspace Layout").setItems(items) { _, i ->
+            when (i) {
+                0 -> apply3DLayout(dp(210), dp(270), dp(180))
+                1 -> apply3DLayout(dp(180), dp(320), dp(240))
+                2 -> apply3DLayout(dp(260), dp(260), dp(140))
+                3 -> apply3DLayout(dp(0), dp(0), dp(80), hideLeft = true, hideRight = true)
+                4 -> { restorePanelsFromMax(); saveWorkspaceState() }
+                5 -> { prefs3d().edit().clear().apply(); leftPanelWidthPx = -1; rightPanelWidthPx = -1; bottomPanelHeightPx = -1; restorePanelsFromMax(); Toast.makeText(this, "Workspace reset", Toast.LENGTH_SHORT).show() }
+                6 -> { saveWorkspaceState(); Toast.makeText(this, "Workspace layout saved", Toast.LENGTH_SHORT).show() }
+            }
+        }.show()
+    }
+
+    private fun apply3DLayout(leftW: Int, rightW: Int, bottomH: Int, hideLeft: Boolean = false, hideRight: Boolean = false, hideBottom: Boolean = false) {
+        leftHidden = hideLeft; rightHidden = hideRight; bottomHidden = hideBottom
+        leftCollapsed = false; rightCollapsed = false; bottomCollapsed = false
+        leftMaxed = false; rightMaxed = false; bottomMaxed = false
+        applyPanelVisibilityState()
+        if (leftW > 0) { leftPanelWidthPx = leftW; setViewWidth(findViewById(R.id.left3dPanel), leftW) }
+        if (rightW > 0) { rightPanelWidthPx = rightW; setViewWidth(findViewById(R.id.rightPanel3d), rightW) }
+        if (bottomH > 0) { bottomPanelHeightPx = bottomH; setViewHeight(findViewById(R.id.bottom3dArea), bottomH) }
+        saveWorkspaceState()
+        Toast.makeText(this, "Layout applied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveWorkspaceState() {
+        val lw = if (leftPanelWidthPx > 0) leftPanelWidthPx else findViewById<View>(R.id.left3dPanel).width
+        val rw = if (rightPanelWidthPx > 0) rightPanelWidthPx else findViewById<View>(R.id.rightPanel3d).width
+        val bh = if (bottomPanelHeightPx > 0) bottomPanelHeightPx else findViewById<View>(R.id.bottom3dArea).height
+        val e = prefs3d().edit()
+        if (lw > 0) e.putInt("left_w", lw)
+        if (rw > 0) e.putInt("right_w", rw)
+        if (bh > 0) e.putInt("bottom_h", bh)
+        e.putBoolean("left_collapsed", leftCollapsed)
+        e.putBoolean("right_collapsed", rightCollapsed)
+        e.putBoolean("bottom_collapsed", bottomCollapsed)
+        e.putBoolean("left_hidden", leftHidden)
+        e.putBoolean("right_hidden", rightHidden)
+        e.putBoolean("bottom_hidden", bottomHidden)
+        e.apply()
+    }
+
 
     override fun onPause() {
         super.onPause()

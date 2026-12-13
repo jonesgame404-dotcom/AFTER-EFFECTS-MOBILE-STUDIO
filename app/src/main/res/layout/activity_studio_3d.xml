@@ -64,6 +64,7 @@
         <TextView android:id="@+id/btn3dRes" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="8dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="1080P" android:textColor="@color/ae_text" android:textSize="12sp" />
         <TextView android:id="@+id/btn3dFps" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="30 FPS" android:textColor="@color/ae_text" android:textSize="12sp" />
 
+        <TextView android:id="@+id/btn3dLayout" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="Layout" android:textColor="@color/ae_text_secondary" android:textSize="11sp" />
         <ImageButton android:id="@+id/btn3dSettings" style="@style/AEToolButton" android:layout_width="34dp" android:layout_height="34dp" android:layout_marginStart="6dp" android:src="@drawable/ic_settings" android:contentDescription="Settings" />
         <TextView android:id="@+id/btn3dExport" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginStart="8dp" android:background="@drawable/bg_button_accent" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:text="↑ Export" android:textColor="@color/white" android:textSize="12sp" android:textStyle="bold" />
     </LinearLayout>
@@ -88,9 +89,13 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="36dp"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
                 <TextView android:id="@+id/tab3dProject" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="Project" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
                 <TextView android:id="@+id/tab3dModels" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="3D Models" android:textColor="@color/ae_accent_light" android:textSize="12sp" android:textStyle="bold" android:background="#2A2340" />
+                <TextView android:id="@+id/btnLeftCollapse3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="▾" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
+                <TextView android:id="@+id/btnLeftMax3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="◻" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btnLeftClose3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="✕" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
             </LinearLayout>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/ae_border" />
 
@@ -142,7 +147,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+        <View android:id="@+id/handle3dLeft" android:layout_width="8dp" android:layout_height="match_parent" android:background="#1A1A1A" android:contentDescription="Resize left panel" />
 
         <!-- CENTER: VIEWPORT -->
         <LinearLayout
@@ -220,7 +225,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+        <View android:id="@+id/handle3dRight" android:layout_width="8dp" android:layout_height="match_parent" android:background="#1A1A1A" android:contentDescription="Resize right panel" />
 
         <!-- RIGHT: PROPERTIES -->
         <LinearLayout
@@ -231,15 +236,19 @@
             android:orientation="vertical">
 
             <LinearLayout
+                android:id="@+id/headerRight3d"
                 android:layout_width="match_parent"
                 android:layout_height="36dp"
                 android:background="@color/ae_panel_header"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="10dp"
-                android:paddingEnd="6dp">
+                android:paddingEnd="4dp">
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="3D Properties" android:textColor="@color/ae_text" android:textSize="12sp" android:textStyle="bold" />
                 <TextView android:id="@+id/btn3dAnimTab" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⚡ Animation" android:textColor="@color/ae_accent_light" android:textSize="11sp" />
+                <TextView android:id="@+id/btnRightCollapse3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="▾" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
+                <TextView android:id="@+id/btnRightMax3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="◻" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btnRightClose3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="✕" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
             </LinearLayout>
 
             <ScrollView
@@ -256,7 +265,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/ae_border" />
+    <View android:id="@+id/handle3dBottom" android:layout_width="match_parent" android:layout_height="8dp" android:background="#1A1A1A" android:contentDescription="Resize bottom panel" />
 
     <!-- BOTTOM -->
     <LinearLayout
@@ -267,19 +276,23 @@
         android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/headerBottom3d"
             android:layout_width="match_parent"
             android:layout_height="30dp"
             android:background="@color/ae_panel_header"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:paddingEnd="4dp">
             <TextView android:id="@+id/tab3dLayers" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="☰ Layers" android:textColor="@color/ae_text" android:textSize="11sp" android:textStyle="bold" />
             <TextView android:id="@+id/tab3dEffects" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="✦ Effects" android:textColor="@color/ae_text_muted" android:textSize="11sp" />
             <TextView android:id="@+id/tab3dAudio" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="♫ Audio" android:textColor="@color/ae_text_muted" android:textSize="11sp" />
             <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
             <ImageButton android:id="@+id/btn3dAddKey" style="@style/AEToolButton" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_presets" android:contentDescription="Add keyframe" />
             <ImageButton android:id="@+id/btn3dSplit" style="@style/AEToolButton" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_split" android:contentDescription="Split" />
+            <TextView android:id="@+id/btnBottomCollapse3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="▾" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
+            <TextView android:id="@+id/btnBottomMax3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="◻" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+            <TextView android:id="@+id/btnBottomClose3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="✕" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
