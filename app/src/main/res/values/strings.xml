@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">After Effects Mobile Studio</string>
+    <string name="new_project">New Project</string>
+    <string name="open_project">Open Project</string>
+    <string name="recent_projects">Recent Projects</string>
+    <string name="project_templates">Project Templates</string>
+    <string name="animation_presets">Animation Presets</string>
+    <string name="import_media">Import Media</string>
+    <string name="settings">Settings</string>
+    <string name="export">Export</string>
+    <string name="save">Save</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="layers">Layers</string>
+    <string name="effects">Effects</string>
+    <string name="effects_presets">Effects &amp; Presets</string>
+    <string name="properties">Properties</string>
+    <string name="timeline">Timeline</string>
+    <string name="preview">Preview</string>
+    <string name="no_recent">No recent projects yet. Create a new project to get started.</string>
+    <string name="create">Create</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="rename">Rename</string>
+    <string name="duplicate">Duplicate</string>
+    <string name="project_name">Project Name</string>
+    <string name="resolution">Resolution</string>
+    <string name="frame_rate">Frame Rate</string>
+    <string name="duration">Duration (seconds)</string>
+    <string name="background_color">Background Color</string>
+    <string name="width">Width</string>
+    <string name="height">Height</string>
+    <string name="search_effects">Search effects...</string>
+    <string name="graph_editor">Graph Editor</string>
+    <string name="motion_path">Motion Path</string>
+    <string name="render">Render</string>
+    <string name="rendering">Rendering...</string>
+    <string name="export_complete">Export complete</string>
+    <string name="export_failed">Export failed</string>
+</resources>

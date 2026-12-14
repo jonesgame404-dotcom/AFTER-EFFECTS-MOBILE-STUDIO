@@ -1,0 +1,85 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - "arena/ffb5f6ff-after-effects-mobile-studio"
+    paths-ignore:
+      - "build-logs/**"
+      - "README.md"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Install Android SDK components
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> $GITHUB_ENV
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build debug APK
+        id: build
+        run: |
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          set +e
+          STATUS=1
+          # Retry transient Maven Central rate limits (HTTP 429) before giving up.
+          for attempt in 1 2 3; do
+            echo "=== build attempt ${attempt} ==="
+            gradle assembleDebug --stacktrace 2>&1 | tee build-output.txt
+            STATUS=${PIPESTATUS[0]}
+            echo "status=${STATUS}" >> "$GITHUB_OUTPUT"
+            if [ "${STATUS}" -eq 0 ]; then
+              echo "Build succeeded on attempt ${attempt}"
+              break
+            fi
+            echo "Build failed on attempt ${attempt}; retrying in 30s"
+            sleep 30
+          done
+          exit ${STATUS}
+
+      - name: Upload build log on failure
+        if: failure()
+        run: |
+          mkdir -p build-logs
+          tail -400 build-output.txt > build-logs/build-output.txt || true
+          git config user.email "arena-bot@arena.ai"
+          git config user.name "Arena Bot"
+          git add build-logs/build-output.txt
+          git commit -m "Add build log [skip ci]" || true
+          git pull --rebase origin arena/ffb5f6ff-after-effects-mobile-studio || true
+          git push origin HEAD:arena/ffb5f6ff-after-effects-mobile-studio || true
+
+      - name: List APK
+        if: success()
+        run: ls -lh app/build/outputs/apk/debug/
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: after-effects-mobile-studio-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

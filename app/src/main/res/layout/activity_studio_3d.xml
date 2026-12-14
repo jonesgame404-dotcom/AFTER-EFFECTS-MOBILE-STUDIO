@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root3d"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ae_bg_dark"
+    android:orientation="vertical">
+
+    <!-- TOP BAR -->
+    <LinearLayout
+        android:id="@+id/topBar3d"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@color/ae_panel"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
+
+        <ImageButton
+            android:id="@+id/btnBack3d"
+            style="@style/AEToolButton"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:contentDescription="Back"
+            android:src="@drawable/ic_skip_prev" />
+
+        <TextView
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_button_accent"
+            android:gravity="center"
+            android:text="Ae"
+            android:textColor="@color/white"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="After Effects"
+            android:textColor="@color/white"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="Mobile Studio"
+            android:textColor="@color/ae_text_secondary"
+            android:textSize="14sp" />
+
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+        <TextView android:id="@+id/btn3dNew" android:layout_width="wrap_content" android:layout_height="30dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="New" android:textColor="@color/ae_text" android:textSize="12sp" />
+        <TextView android:id="@+id/btn3dOpen" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="Open" android:textColor="@color/ae_text" android:textSize="12sp" />
+        <TextView android:id="@+id/btn3dSave" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="Save" android:textColor="@color/ae_text" android:textSize="12sp" />
+
+        <ImageButton android:id="@+id/btn3dUndo" style="@style/AEToolButton" android:layout_width="34dp" android:layout_height="34dp" android:layout_marginStart="8dp" android:src="@drawable/ic_undo" android:contentDescription="Undo" />
+        <ImageButton android:id="@+id/btn3dRedo" style="@style/AEToolButton" android:layout_width="34dp" android:layout_height="34dp" android:src="@drawable/ic_redo" android:contentDescription="Redo" />
+
+        <TextView android:id="@+id/btn3dRes" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="8dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="1080P" android:textColor="@color/ae_text" android:textSize="12sp" />
+        <TextView android:id="@+id/btn3dFps" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="30 FPS" android:textColor="@color/ae_text" android:textSize="12sp" />
+
+        <TextView android:id="@+id/btn3dLayout" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="Layout" android:textColor="@color/ae_text_secondary" android:textSize="11sp" />
+        <ImageButton android:id="@+id/btn3dSettings" style="@style/AEToolButton" android:layout_width="34dp" android:layout_height="34dp" android:layout_marginStart="6dp" android:src="@drawable/ic_settings" android:contentDescription="Settings" />
+        <TextView android:id="@+id/btn3dExport" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginStart="8dp" android:background="@drawable/bg_button_accent" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:text="↑ Export" android:textColor="@color/white" android:textSize="12sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/ae_border" />
+
+    <!-- MAIN -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- LEFT: MODELS -->
+        <LinearLayout
+            android:id="@+id/left3dPanel"
+            android:layout_width="210dp"
+            android:layout_height="match_parent"
+            android:background="@color/ae_panel"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView android:id="@+id/tab3dProject" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="Project" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
+                <TextView android:id="@+id/tab3dModels" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="3D Models" android:textColor="@color/ae_accent_light" android:textSize="12sp" android:textStyle="bold" android:background="#2A2340" />
+                <TextView android:id="@+id/btnLeftCollapse3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="▾" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
+                <TextView android:id="@+id/btnLeftMax3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="◻" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btnLeftClose3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="✕" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+            </LinearLayout>
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/ae_border" />
+
+            <EditText
+                android:id="@+id/search3dModels"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_search"
+                android:hint="Search 3D Models..."
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:singleLine="true"
+                android:textColor="@color/ae_text"
+                android:textColorHint="@color/ae_text_muted"
+                android:textSize="11sp" />
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <LinearLayout
+                    android:id="@+id/modelGridContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="6dp" />
+            </ScrollView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="4dp">
+                <TextView android:id="@+id/btnImport3d" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_button_accent" android:gravity="center" android:text="Import 3D" android:textColor="@color/white" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnOnline3d" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:background="@drawable/bg_button_dark" android:gravity="center" android:text="Online 3D" android:textColor="@color/ae_text" android:textSize="11sp" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="8dp">
+                <TextView android:id="@+id/btnAddCamera3d" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:text="+ Camera" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btnAddLight3d" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:background="@drawable/bg_button_dark" android:gravity="center" android:text="+ Light" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View android:id="@+id/handle3dLeft" android:layout_width="8dp" android:layout_height="match_parent" android:background="#1A1A1A" android:contentDescription="Resize left panel" />
+
+        <!-- CENTER: VIEWPORT -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:background="@color/ae_panel_header"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp">
+                <TextView android:id="@+id/btn3dViewMode" android:layout_width="wrap_content" android:layout_height="26dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="3D View ▾" android:textColor="@color/ae_text" android:textSize="11sp" />
+                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                <TextView android:id="@+id/btnGizmoSelect" android:layout_width="wrap_content" android:layout_height="26dp" android:layout_marginEnd="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="Select" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btnGizmoMove" android:layout_width="28dp" android:layout_height="28dp" android:gravity="center" android:text="✥" android:textColor="@color/ae_accent_light" android:textSize="16sp" />
+                <TextView android:id="@+id/btnGizmoRotate" android:layout_width="28dp" android:layout_height="28dp" android:gravity="center" android:text="↻" android:textColor="@color/ae_text_secondary" android:textSize="16sp" />
+                <TextView android:id="@+id/btnGizmoScale" android:layout_width="28dp" android:layout_height="28dp" android:gravity="center" android:text="⤢" android:textColor="@color/ae_text_secondary" android:textSize="16sp" />
+                <TextView android:id="@+id/btn3dSnap" android:layout_width="wrap_content" android:layout_height="26dp" android:layout_marginStart="8dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="Snap/Rig" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btn3dResetCam" android:layout_width="wrap_content" android:layout_height="26dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="Reset Cam" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btn3dAutoKey" android:layout_width="wrap_content" android:layout_height="26dp" android:layout_marginStart="6dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="Auto-Key: ON" android:textColor="#7CFFB2" android:textSize="10sp" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/viewportContainer"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="#7FB3E8">
+
+                <com.aftereffects.mobilestudio.ui3d.GLViewportView
+                    android:id="@+id/glViewport"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <com.aftereffects.mobilestudio.ui3d.MotionPathOverlayView
+                    android:id="@+id/motionPathOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/viewportHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|start"
+                    android:layout_margin="8dp"
+                    android:background="#66000000"
+                    android:padding="6dp"
+                    android:text="1 finger: select/drag • 2 fingers: orbit/pan/zoom"
+                    android:textColor="#DDFFFFFF"
+                    android:textSize="9sp" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:background="@color/ae_panel"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp">
+                <ImageButton android:id="@+id/btn3dPrev" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_skip_prev" android:contentDescription="Prev" />
+                <ImageButton android:id="@+id/btn3dPlay" style="@style/AEToolButton" android:layout_width="34dp" android:layout_height="34dp" android:src="@drawable/ic_play" android:contentDescription="Play" />
+                <ImageButton android:id="@+id/btn3dNext" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_skip_next" android:contentDescription="Next" />
+                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                <TextView android:id="@+id/txt3dTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:text="00:00:02:15" android:textColor="@color/ae_text" android:textSize="13sp" android:textStyle="bold" />
+                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                <ImageButton android:id="@+id/btn3dSnapshot" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_camera" android:contentDescription="Snapshot" />
+                <ImageButton android:id="@+id/btn3dFullscreen" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_fullscreen" android:contentDescription="Fullscreen" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View android:id="@+id/handle3dRight" android:layout_width="8dp" android:layout_height="match_parent" android:background="#1A1A1A" android:contentDescription="Resize right panel" />
+
+        <!-- RIGHT: PROPERTIES -->
+        <LinearLayout
+            android:id="@+id/rightPanel3d"
+            android:layout_width="270dp"
+            android:layout_height="match_parent"
+            android:background="@color/ae_panel"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/headerRight3d"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:background="@color/ae_panel_header"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingEnd="4dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="3D Properties" android:textColor="@color/ae_text" android:textSize="12sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btn3dAnimTab" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⚡ Animation" android:textColor="@color/ae_accent_light" android:textSize="11sp" />
+                <TextView android:id="@+id/btnRightCollapse3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="▾" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
+                <TextView android:id="@+id/btnRightMax3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="◻" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+                <TextView android:id="@+id/btnRightClose3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="✕" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <LinearLayout
+                    android:id="@+id/properties3dContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="10dp" />
+            </ScrollView>
+        </LinearLayout>
+    </LinearLayout>
+
+    <View android:id="@+id/handle3dBottom" android:layout_width="match_parent" android:layout_height="8dp" android:background="#1A1A1A" android:contentDescription="Resize bottom panel" />
+
+    <!-- BOTTOM -->
+    <LinearLayout
+        android:id="@+id/bottom3dArea"
+        android:layout_width="match_parent"
+        android:layout_height="180dp"
+        android:background="@color/ae_timeline_bg"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/headerBottom3d"
+            android:layout_width="match_parent"
+            android:layout_height="30dp"
+            android:background="@color/ae_panel_header"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="4dp">
+            <TextView android:id="@+id/tab3dLayers" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="☰ Layers" android:textColor="@color/ae_text" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/tab3dEffects" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="✦ Effects" android:textColor="@color/ae_text_muted" android:textSize="11sp" />
+            <TextView android:id="@+id/tab3dAudio" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="♫ Audio" android:textColor="@color/ae_text_muted" android:textSize="11sp" />
+            <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <ImageButton android:id="@+id/btn3dAddKey" style="@style/AEToolButton" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_presets" android:contentDescription="Add keyframe" />
+            <ImageButton android:id="@+id/btn3dSplit" style="@style/AEToolButton" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_split" android:contentDescription="Split" />
+            <TextView android:id="@+id/btnBottomCollapse3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="▾" android:textColor="@color/ae_text_secondary" android:textSize="12sp" />
+            <TextView android:id="@+id/btnBottomMax3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="◻" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+            <TextView android:id="@+id/btnBottomClose3d" android:layout_width="24dp" android:layout_height="24dp" android:gravity="center" android:text="✕" android:textColor="@color/ae_text_secondary" android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <ScrollView
+                android:layout_width="220dp"
+                android:layout_height="match_parent"
+                android:background="@color/ae_panel">
+                <LinearLayout
+                    android:id="@+id/layers3dContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+
+            <com.aftereffects.mobilestudio.ui.TimelineView
+                android:id="@+id/timeline3d"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@color/ae_timeline_bg" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/graph3dArea"
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:orientation="horizontal"
+            android:background="@color/ae_panel">
+            <LinearLayout
+                android:layout_width="220dp"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="6dp">
+                <TextView android:id="@+id/propertyGraph" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▼ Rotation Y Graph" android:textColor="@color/ae_text" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnAnimPresets" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Animation Presets" android:textColor="@color/ae_accent_light" android:textSize="10sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
+                    <TextView android:id="@+id/btn3dEaseIn" android:layout_width="wrap_content" android:layout_height="22dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Ease In" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
+                    <TextView android:id="@+id/btn3dEaseOut" android:layout_width="wrap_content" android:layout_height="22dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Ease Out" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
+                    <TextView android:id="@+id/btn3dEasyEase" android:layout_width="wrap_content" android:layout_height="22dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Easy Ease" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
+                </LinearLayout>
+            </LinearLayout>
+            <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/ae_border" />
+            <com.aftereffects.mobilestudio.ui.GraphEditorView
+                android:id="@+id/graph3d"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="#1A1A1A" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
