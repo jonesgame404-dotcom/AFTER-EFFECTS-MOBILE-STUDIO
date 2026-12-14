@@ -1,0 +1,41 @@
+# Temporary helper: moves the CI-built APK artifact into the repository so it
+# can be retrieved from hosts that are reachable outside the runner.
+name: Publish APK to branch (temporary)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: arena/ffb5f6ff-after-effects-mobile-studio
+          fetch-depth: 0
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: after-effects-mobile-studio-debug-apk
+          run-id: 49209872007
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit APK
+        run: |
+          set -e
+          APK=$(find after-effects-mobile-studio-debug-apk -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then echo "APK not found in artifact"; exit 1; fi
+          mkdir -p build-logs
+          cp "$APK" build-logs/app-debug.apk
+          ls -lh build-logs/app-debug.apk
+          git config user.email "arena-bot@arena.ai"
+          git config user.name "Arena Bot"
+          git add -f build-logs/app-debug.apk
+          git commit -m "Add debug APK" || true
+          git push origin HEAD:arena/ffb5f6ff-after-effects-mobile-studio
