@@ -49,16 +49,36 @@ jobs:
 
       - name: Build release APK
         working-directory: android
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -o pipefail
-          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log || {
-            echo "## Gradle build failed" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            grep -A 30 -E "FAILURE:|What went wrong|error:" build.log | head -80 >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            tail -60 build.log >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          }
+          CODE=0
+          {
+            echo "=== environment ==="
+            java -version 2>&1 || true
+            gradle --version 2>&1 || true
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "=== build ==="
+            gradle assembleRelease --no-daemon --stacktrace 2>&1 || CODE=$?
+          } > build.log
+          echo "exit=$CODE" >> build.log
+          # Publish the log to the branch so it can be read via the API.
+          content=$(base64 -w0 build.log 2>/dev/null || base64 build.log | tr -d '\n')
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/contents/build-debug.log?ref=$GITHUB_REF_NAME" --jq '.sha' 2>/dev/null || true)
+          if [ -n "$sha" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/contents/build-debug.log" -X PUT \
+              -f message="CI: build log" -f content="$content" -f sha="$sha" \
+              -f branch="$GITHUB_REF_NAME" > /dev/null || true
+          else
+            gh api "repos/$GITHUB_REPOSITORY/contents/build-debug.log" -X PUT \
+              -f message="CI: build log" -f content="$content" \
+              -f branch="$GITHUB_REF_NAME" > /dev/null || true
+          fi
+          if [ "$CODE" -ne 0 ]; then
+            echo "## Gradle failed (exit $CODE)" >> "$GITHUB_STEP_SUMMARY"
+            tail -80 build.log >> "$GITHUB_STEP_SUMMARY" || true
+            exit "$CODE"
+          fi
 
       - name: Sign APK
         run: |
