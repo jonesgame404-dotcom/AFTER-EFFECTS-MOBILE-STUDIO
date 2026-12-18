@@ -34,7 +34,7 @@
     <string name="voice_ended">Завершено</string>
 
     <!-- Memory / Skills -->
-    <string name="memory_add_hint">Add a fact — e.g. “I'm learning Rust”</string>
+    <string name="memory_add_hint">Add a fact — e.g. “I’m learning Rust”</string>
     <string name="no_memories">No memories yet — add one, or tell the chat “remember that …”</string>
     <string name="no_skills">No skills found</string>
 
