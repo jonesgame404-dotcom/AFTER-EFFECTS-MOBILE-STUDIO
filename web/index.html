@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal AI — local-first assistant</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ============ Sidebar ============ -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head">
+        <div class="brand">
+          <span class="brand-logo">🧠</span>
+          <div class="brand-text">
+            <strong>Personal AI</strong>
+            <small>powered by OpenJarvis</small>
+          </div>
+        </div>
+        <button id="btn-new-chat" class="btn btn-primary btn-block">＋ New chat</button>
+      </div>
+
+      <nav class="nav-tabs">
+        <button class="nav-tab active" data-view="chat">💬 Chat</button>
+        <button class="nav-tab" data-view="memory">🧠 Memory</button>
+        <button class="nav-tab" data-view="skills">⚡ Skills</button>
+        <button class="nav-tab" data-view="settings">⚙️ Settings</button>
+      </nav>
+
+      <div class="sidebar-section-label">Conversations</div>
+      <div id="session-list" class="session-list"></div>
+
+      <div class="sidebar-foot">
+        <div id="engine-pill" class="engine-pill" title="Engine status">
+          <span class="dot"></span><span id="engine-label">connecting…</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ============ Main ============ -->
+    <main id="main" class="main">
+
+      <!-- Chat view -->
+      <section id="view-chat" class="view active">
+        <header class="view-head">
+          <button id="btn-toggle-sidebar" class="btn btn-ghost icon-only">☰</button>
+          <h1 id="chat-title">New chat</h1>
+          <span id="chat-badge" class="badge"></span>
+        </header>
+
+        <div id="messages" class="messages">
+          <div id="welcome" class="welcome">
+            <div class="welcome-logo">🧠</div>
+            <h2>Your own AI, on your own device</h2>
+            <p>
+              Built on <a href="https://github.com/open-jarvis/OpenJarvis" target="_blank" rel="noopener">OpenJarvis</a> —
+              conversations, memory, and skills all stay local.
+            </p>
+            <div class="suggests">
+              <button class="suggest">What can you do?</button>
+              <button class="suggest">Remember that I prefer concise answers</button>
+              <button class="suggest">What do you remember about me?</button>
+              <button class="suggest">What skills do you have?</button>
+            </div>
+          </div>
+        </div>
+
+        <form id="chat-form" class="composer">
+          <textarea id="chat-input" rows="1" placeholder="Message Personal AI…  (Enter to send, Shift+Enter for newline)"></textarea>
+          <button id="btn-send" type="submit" class="btn btn-primary send-btn" title="Send">➤</button>
+        </form>
+        <div class="composer-hint">
+          <span id="hint-engine">offline engine</span> · runs locally ·
+          <a href="https://github.com/open-jarvis/OpenJarvis" target="_blank" rel="noopener">OpenJarvis</a>
+        </div>
+      </section>
+
+      <!-- Memory view -->
+      <section id="view-memory" class="view">
+        <header class="view-head">
+          <button id="btn-toggle-sidebar2" class="btn btn-ghost icon-only">☰</button>
+          <h1>🧠 Long-term memory</h1>
+        </header>
+        <div class="view-body">
+          <p class="muted">
+            Facts stored in OpenJarvis' local <code>FactStore</code> (JSONL on disk).
+            Recallable facts are injected into every system prompt.
+          </p>
+          <form id="memory-form" class="inline-form">
+            <input id="memory-input" type="text" maxlength="500"
+                   placeholder="Add a fact — e.g. “I'm learning Rust”" />
+            <button class="btn btn-primary" type="submit">Add</button>
+            <button id="btn-clear-memories" class="btn btn-danger" type="button">Clear all</button>
+          </form>
+          <ul id="memory-list" class="memory-list"></ul>
+          <div id="memory-empty" class="empty-state hidden">No memories yet — add one above, or just tell the chat <em>“remember that …”</em>.</div>
+        </div>
+      </section>
+
+      <!-- Skills view -->
+      <section id="view-skills" class="view">
+        <header class="view-head">
+          <button id="btn-toggle-sidebar3" class="btn btn-ghost icon-only">☰</button>
+          <h1>⚡ Skills</h1>
+          <span id="skills-count" class="badge"></span>
+        </header>
+        <div class="view-body">
+          <p class="muted">
+            Discovered from OpenJarvis' bundled skill catalog — every skill is a
+            tool the agent can invoke on demand.
+          </p>
+          <div id="skills-grid" class="skills-grid"></div>
+        </div>
+      </section>
+
+      <!-- Settings view -->
+      <section id="view-settings" class="view">
+        <header class="view-head">
+          <button id="btn-toggle-sidebar4" class="btn btn-ghost icon-only">☰</button>
+          <h1>⚙️ Settings</h1>
+        </header>
+        <div class="view-body narrow">
+          <h2>Inference engine</h2>
+          <p class="muted">Choose where intelligence comes from. Offline works with zero setup.</p>
+
+          <div class="engine-cards" id="engine-cards">
+            <label class="engine-card">
+              <input type="radio" name="engine" value="offline" />
+              <div>
+                <strong>🟢 Offline (built-in)</strong>
+                <p>Rule-based assistant — no model, no network, instant.</p>
+              </div>
+            </label>
+            <label class="engine-card">
+              <input type="radio" name="engine" value="ollama" />
+              <div>
+                <strong>🦙 Ollama</strong>
+                <p>Local models via Ollama's native API (default localhost:11434).</p>
+              </div>
+            </label>
+            <label class="engine-card">
+              <input type="radio" name="engine" value="openai" />
+              <div>
+                <strong>🔌 OpenAI-compatible</strong>
+                <p>Any OpenAI-compatible endpoint: vLLM, LM Studio, llama.cpp, or a cloud API.</p>
+              </div>
+            </label>
+          </div>
+
+          <div id="engine-fields" class="form-grid">
+            <label class="field" data-for="ollama">
+              <span>Ollama host</span>
+              <input id="set-ollama-host" type="text" placeholder="http://localhost:11434" />
+            </label>
+            <label class="field" data-for="openai">
+              <span>Base URL</span>
+              <input id="set-openai-url" type="text" placeholder="http://localhost:11434/v1" />
+            </label>
+            <label class="field" data-for="openai">
+              <span>API key <small>(optional for local)</small></span>
+              <input id="set-openai-key" type="password" placeholder="sk-…" autocomplete="off" />
+            </label>
+            <label class="field" data-for="ollama openai">
+              <span>Model name</span>
+              <input id="set-model" type="text" placeholder="e.g. llama3.2, qwen2.5, gpt-4o-mini" />
+            </label>
+            <label class="field">
+              <span>Temperature <small id="temp-val">0.7</small></span>
+              <input id="set-temp" type="range" min="0" max="2" step="0.05" />
+            </label>
+            <label class="field">
+              <span>Max tokens</span>
+              <input id="set-max-tokens" type="number" min="1" max="32768" step="1" />
+            </label>
+            <label class="field">
+              <span>Timezone <small>(IANA, e.g. Asia/Kolkata)</small></span>
+              <input id="set-tz" type="text" placeholder="auto (browser)" />
+            </label>
+          </div>
+
+          <div class="btn-row">
+            <button id="btn-save-settings" class="btn btn-primary">Save settings</button>
+            <button id="btn-test-engine" class="btn btn-ghost">Test connection</button>
+          </div>
+          <div id="settings-msg" class="settings-msg"></div>
+
+          <hr />
+          <h2>About this app</h2>
+          <p class="muted">
+            Personal AI is a local-first assistant built on the
+            <a href="https://github.com/open-jarvis/OpenJarvis" target="_blank" rel="noopener">OpenJarvis</a>
+            framework (Apache-2.0, from Stanford Hazy Research). Conversations live in
+            SQLite, memories in JSONL, skills in TOML — all inside <code>data/</code> on this device.
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

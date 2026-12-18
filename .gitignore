@@ -1,0 +1,11 @@
+# Runtime state (conversations, memories, settings)
+data/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Editor / OS
+.DS_Store
+*.swp
