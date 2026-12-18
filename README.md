@@ -62,6 +62,16 @@ PYTHONPATH=vendor .venv/bin/python -m uvicorn app.main:app \
 
 Or simply: `./run.sh`
 
+### 📱 Android APK
+
+A signed APK is built automatically by GitHub Actions and published on the
+**[Releases](https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/latest)**
+page (tag `android-v1.0.0`). The app is a native WebView shell for this web
+app — on first launch, enter your server URL (emulator `http://10.0.2.2:8000`,
+LAN `http://YOUR-PC-IP:8000`, or your deployment). Source lives in
+[`android/`](android/) and the workflow in
+[`.github/workflows/apk.yml`](.github/workflows/apk.yml).
+
 ### Connecting a real model
 
 The app works out of the box on the **offline engine** (rule-based: time, math,
