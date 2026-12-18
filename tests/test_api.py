@@ -77,6 +77,20 @@ def test_index_and_static_assets_served(client):
     assert client.get("/static/styles.css").status_code == 200
 
 
+def test_voice_mode_page_served(client):
+    r = client.get("/voice")
+    assert r.status_code == 200
+    assert "Нажмите микрофон" in r.text  # idle status in markup
+    assert "/static/voice.js" in r.text
+    assert "/static/voice.css" in r.text
+    js = client.get("/static/voice.js").text
+    assert "Распознаю" in js  # signature listening status
+    assert "/api/chat" in js  # wired to the chat backend
+    assert client.get("/static/voice.css").status_code == 200
+    # main UI links to voice mode
+    assert 'href="/voice"' in client.get("/").text
+
+
 # --------------------------------------------------------------------------
 # Chat + sessions
 # --------------------------------------------------------------------------

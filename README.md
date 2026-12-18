@@ -17,6 +17,7 @@ default.
 | Feature | What it does |
 | --- | --- |
 | 💬 **Streaming chat** | SSE-streamed responses, markdown rendering, conversation history |
+| 🎙 **Voice mode** | Call-style speech screen at `/voice` — speak (Web Speech API), hear answers (TTS), live timer & transcript |
 | 🧠 **Long-term memory** | Say *“remember that …”* — facts persist in OpenJarvis' `FactStore` and are injected into every system prompt |
 | ⚡ **Skills** | 20 bundled OpenJarvis skills discovered at runtime, listed and surfaced to the model via the XML skill catalog |
 | 🗂 **Conversations** | SQLite-backed sessions (OpenJarvis `SessionStore`) with rename/delete |

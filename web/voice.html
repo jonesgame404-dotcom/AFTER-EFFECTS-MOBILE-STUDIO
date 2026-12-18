@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Personal AI — Voice</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>" />
+  <link rel="stylesheet" href="/static/voice.css" />
+</head>
+<body>
+  <!-- shared logo symbol -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="bgGrad" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="92" y2="100">
+        <stop offset="0" stop-color="#ff9d43" />
+        <stop offset="1" stop-color="#ff5d00" />
+      </linearGradient>
+    </defs>
+    <symbol id="bubble-logo" viewBox="0 0 100 104">
+      <circle cx="51" cy="45" r="42" fill="url(#bgGrad)" />
+      <path d="M26 74 L8 97 L38 84 Z" fill="url(#bgGrad)" />
+      <ellipse cx="40" cy="26" rx="22" ry="13" fill="#fff" opacity=".14"
+               transform="rotate(-18 40 26)" />
+      <rect x="37" y="29" width="10" height="33" rx="5" fill="#fff"
+            transform="rotate(-8 42 45.5)" />
+      <rect x="55" y="32" width="10" height="28" rx="5" fill="#fff"
+            transform="rotate(-8 60 46)" />
+    </symbol>
+  </svg>
+
+  <div class="phone" id="phone">
+    <!-- ===== top bar ===== -->
+    <header class="topbar">
+      <button class="round-btn" id="btn-close" title="Закрыть" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+             stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <div class="titles">
+        <strong>Personal AI</strong>
+        <small>мини-приложение</small>
+      </div>
+      <button class="round-btn" id="btn-menu" title="Меню" aria-label="Меню">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+          <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" />
+          <circle cx="19" cy="12" r="1.8" />
+        </svg>
+      </button>
+      <div class="menu" id="menu" hidden>
+        <button data-action="chat">💬 Открыть чат</button>
+        <button data-action="new">＋ Новый сеанс</button>
+        <button data-action="clear">🗑 Очистить транскрипт</button>
+      </div>
+    </header>
+
+    <!-- ===== second row ===== -->
+    <div class="row2">
+      <button class="sq-btn" id="btn-history" title="Транскрипт" aria-label="Транскрипт">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="7" y="2.5" width="10" height="19" rx="2.6" />
+          <path d="M10.5 18.5h3" />
+        </svg>
+      </button>
+      <div class="pill" role="tablist">
+        <button class="pill-side" id="pill-list" role="tab" title="Список">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <circle cx="4.5" cy="6" r="1.5" /><rect x="9" y="4.8" width="11" height="2.4" rx="1.2" />
+            <circle cx="4.5" cy="12" r="1.5" /><rect x="9" y="10.8" width="11" height="2.4" rx="1.2" />
+            <circle cx="4.5" cy="18" r="1.5" /><rect x="9" y="16.8" width="11" height="2.4" rx="1.2" />
+          </svg>
+        </button>
+        <button class="pill-side active" id="pill-logo" role="tab" title="Чат">
+          <svg class="mini-logo" viewBox="0 0 100 104"><use href="#bubble-logo" /></svg>
+        </button>
+      </div>
+      <button class="sq-btn" id="btn-new" title="Новый сеанс" aria-label="Новый сеанс">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+    </div>
+
+    <!-- ===== call card ===== -->
+    <div class="card" id="card">
+      <div class="card-name">Personal AI</div>
+      <div class="card-timer" id="timer">00:00</div>
+      <div class="card-line" id="card-line" hidden></div>
+    </div>
+
+    <!-- ===== stage: status + logo ===== -->
+    <div class="stage">
+      <div class="status" id="status">Нажмите микрофон</div>
+      <div class="logo-wrap" id="logo-wrap">
+        <svg class="logo" viewBox="0 0 100 104"><use href="#bubble-logo" /></svg>
+      </div>
+    </div>
+
+    <!-- ===== fallback text input (no speech support) ===== -->
+    <form class="fallback" id="fallback" hidden>
+      <input id="fallback-input" type="text" maxlength="500"
+             placeholder="Введите текст…" autocomplete="off" />
+      <button type="submit" aria-label="Отправить">➤</button>
+    </form>
+
+    <!-- ===== controls ===== -->
+    <div class="controls">
+      <button class="ctrl dark on" id="btn-speaker" title="Озвучка" aria-label="Озвучка">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" />
+          <path d="M16.4 8.6a4.8 4.8 0 010 6.8M18.9 6.1a8.3 8.3 0 010 11.8"
+                fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+      </button>
+      <button class="ctrl white" id="btn-mic" title="Микрофон" aria-label="Микрофон">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
+          <rect x="9" y="2.8" width="6" height="11" rx="3" />
+          <path d="M5.5 11a6.5 6.5 0 0013 0M12 17.6V21" fill="none"
+                stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      </button>
+      <button class="ctrl red" id="btn-end" title="Завершить" aria-label="Завершить">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor"
+             style="transform:rotate(135deg)">
+          <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24 11.36 11.36 0 003.57.57 1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="home-bar"></div>
+  </div>
+
+  <!-- ===== transcript sheet ===== -->
+  <aside class="sheet" id="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong>Транскрипт</strong>
+      <button class="round-btn" id="sheet-close" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+             stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="sheet-body">
+      <div class="sheet-empty" id="sheet-empty">Пока пусто — поговорите со мной 🎙</div>
+    </div>
+  </aside>
+
+  <script src="/static/voice.js"></script>
+</body>
+</html>

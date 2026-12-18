@@ -424,4 +424,10 @@ def index() -> FileResponse:
     return FileResponse(WEB_DIR / "index.html")
 
 
+@app.get("/voice")
+def voice() -> FileResponse:
+    """Voice mode — the call-style speech assistant screen."""
+    return FileResponse(WEB_DIR / "voice.html")
+
+
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
