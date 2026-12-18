@@ -10,7 +10,10 @@ const state = {
   sessions: [],
   streaming: false,
   engine: null,
+  pendingImages: [], // data-URLs waiting to be sent with the next message
 };
+
+const NATIVE = !!(window.Native && window.Native.available);
 
 const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
@@ -227,6 +230,32 @@ function appendMessage(role, content, opts = {}) {
   } else {
     bubble.innerHTML = renderMarkdown(content);
   }
+  if (opts.images && opts.images.length) {
+    const gal = document.createElement("div");
+    gal.className = "msg-images";
+    for (const src of opts.images) {
+      const cell = document.createElement("span");
+      cell.className = "img-cell";
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "attached photo";
+      img.loading = "lazy";
+      cell.appendChild(img);
+      if (NATIVE) {
+        const share = document.createElement("button");
+        share.className = "img-share";
+        share.type = "button";
+        share.title = "Share";
+        share.textContent = "↗";
+        share.addEventListener("click", () => {
+          Native.call("shareDataUrl", { dataUrl: src }).catch(() => {});
+        });
+        cell.appendChild(share);
+      }
+      gal.appendChild(cell);
+    }
+    bubble.appendChild(gal);
+  }
   $("#messages").appendChild(wrap);
   if (!opts.silent) scrollBottom();
   return bubble;
@@ -249,11 +278,31 @@ async function sendMessage(text) {
   if (!text) return;
 
   const isNewConversation = !state.sessionId;
+  const images = state.pendingImages.slice(0, 4);
+  state.pendingImages = [];
+  renderAttachStrip();
 
   $("#chat-input").value = "";
   autoGrow();
-  appendMessage("user", text);
+  appendMessage("user", text, { images });
   setStreaming(true);
+
+  // 1) On Android, run the native action engine first: "open WhatsApp",
+  //    "take a photo", "battery" … execute on-device and report back.
+  if (NATIVE) {
+    try {
+      const r = await Native.call("handleCommand", { text });
+      if (r && r.handled) {
+        renderNativeAction(r);
+        setStreaming(false);
+        $("#chat-input").focus();
+        return;
+      }
+    } catch (e) {
+      console.warn("native handleCommand failed:", e);
+      // fall through to the server
+    }
+  }
 
   // Placeholder assistant bubble we stream into.
   const bubble = appendMessage("assistant", "", { silent: true });
@@ -272,6 +321,7 @@ async function sendMessage(text) {
         message: text,
         session_id: state.sessionId,
         timezone: browserTz,
+        images,
       }),
     });
     if (!res.ok || !res.body) throw new Error(`Request failed (${res.status})`);
@@ -349,6 +399,23 @@ async function sendMessage(text) {
   await loadSessions();
 }
 
+/* ------------------------------------------------------------------ */
+/* Native Android action results                                      */
+/* ------------------------------------------------------------------ */
+
+function renderNativeAction(r) {
+  const bubble = appendMessage("assistant", "", { silent: true });
+  bubble.innerHTML = renderMarkdown(r.message || (r.ok ? "Done." : "Failed."));
+  const metaDiv = document.createElement("div");
+  metaDiv.className = "meta";
+  metaDiv.textContent = r.ok ? "android · device action" : "android · action failed";
+  bubble.parentElement.appendChild(metaDiv);
+  scrollBottom();
+  if (r.images && r.images.length) addPendingImages(r.images);
+  if (r.results && r.results.length) showMediaResults(r.results);
+  if (r.needsSettings) Native.offerSettings(r.needsSettings);
+}
+
 /* composer */
 const input = $("#chat-input");
 function autoGrow() {
@@ -374,6 +441,213 @@ function bindSuggests() {
 bindSuggests();
 
 $("#btn-new-chat").addEventListener("click", newChat);
+
+/* ------------------------------------------------------------------ */
+/* Attachments (Android: photo picker, camera, gallery search, files)  */
+/* ------------------------------------------------------------------ */
+
+function renderAttachStrip() {
+  const strip = $("#attach-strip");
+  strip.innerHTML = "";
+  strip.classList.toggle("hidden", state.pendingImages.length === 0);
+  state.pendingImages.forEach((src, i) => {
+    const cell = document.createElement("span");
+    cell.className = "img-cell";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = "pending photo";
+    cell.appendChild(img);
+    const del = document.createElement("button");
+    del.className = "img-del";
+    del.type = "button";
+    del.textContent = "✕";
+    del.title = "Remove";
+    del.addEventListener("click", () => {
+      state.pendingImages.splice(i, 1);
+      renderAttachStrip();
+    });
+    cell.appendChild(del);
+    strip.appendChild(cell);
+  });
+}
+
+function addPendingImages(urls) {
+  for (const u of urls || []) {
+    if (state.pendingImages.length >= 4) break;
+    if (state.pendingImages.includes(u)) continue;
+    state.pendingImages.push(u);
+  }
+  renderAttachStrip();
+}
+
+function showNativeToast(msg) {
+  if (!msg) return;
+  const el = document.createElement("div");
+  el.className = "native-toast";
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+const attachWrap = $("#attach-wrap");
+const attachMenu = $("#attach-menu");
+
+$("#btn-attach").addEventListener("click", (e) => {
+  e.stopPropagation();
+  attachMenu.classList.toggle("hidden");
+});
+document.addEventListener("click", (e) => {
+  if (!attachMenu.classList.contains("hidden") &&
+      !attachMenu.contains(e.target) && e.target !== $("#btn-attach")) {
+    attachMenu.classList.add("hidden");
+  }
+});
+
+async function attachAction(act) {
+  attachMenu.classList.add("hidden");
+  if (!NATIVE) return;
+  try {
+    if (act === "photos") {
+      const r = await Native.call("pickPhotos", {
+        max: 4 - state.pendingImages.length,
+      });
+      if (r.images && r.images.length) addPendingImages(r.images);
+      else if (r.message) showNativeToast(r.message);
+    } else if (act === "camera") {
+      const r = await Native.call("takePhoto", { front: false });
+      if (r.ok && r.images) addPendingImages(r.images);
+      else showNativeToast(r.message || "Photo cancelled.");
+      if (r.needsSettings) Native.offerSettings(r.needsSettings);
+    } else if (act === "gallery") {
+      $("#media-modal").classList.remove("hidden");
+      $("#media-modal").setAttribute("aria-hidden", "false");
+      $("#media-q").focus();
+    } else if (act === "file") {
+      const r = await Native.call("pickDocument", {});
+      if (r && r.ok && r.text) {
+        const input = $("#chat-input");
+        const tag = `[file: ${r.name || "document"}]`;
+        input.value = (input.value ? input.value + "\n" : "") + tag + "\n" + r.text.slice(0, 4000);
+        autoGrow();
+        showNativeToast(`Attached text from ${r.name}`);
+      } else if (r && r.uri && r.dataUrl) {
+        addPendingImages([r.dataUrl]);
+      } else if (r && r.ok === false) {
+        showNativeToast("Couldn't read that file.");
+      } else {
+        showNativeToast("File picked — only text and images can be sent to the AI.");
+      }
+    }
+  } catch (e) {
+    showNativeToast(e.message || "Action failed");
+  }
+}
+
+$$("#attach-menu button").forEach((b) =>
+  b.addEventListener("click", () => attachAction(b.dataset.act)));
+
+/* gallery search modal */
+function closeMediaModal() {
+  $("#media-modal").classList.add("hidden");
+  $("#media-modal").setAttribute("aria-hidden", "true");
+}
+$("#media-close").addEventListener("click", closeMediaModal);
+$("#media-modal").addEventListener("click", (e) => {
+  if (e.target === $("#media-modal")) closeMediaModal();
+});
+
+function showMediaResults(results) {
+  $("#media-modal").classList.remove("hidden");
+  $("#media-modal").setAttribute("aria-hidden", "false");
+  const grid = $("#media-results");
+  grid.innerHTML = "";
+  $("#media-empty").classList.toggle("hidden", results.length > 0);
+  for (const item of results) {
+    const card = document.createElement("div");
+    card.className = "media-card";
+    const img = document.createElement("img");
+    img.src = item.thumb || "";
+    img.alt = item.name || "photo";
+    img.loading = "lazy";
+    card.appendChild(img);
+    const info = document.createElement("div");
+    info.className = "media-info";
+    info.innerHTML = `<strong></strong><small></small>`;
+    info.querySelector("strong").textContent = item.name || "photo";
+    info.querySelector("small").textContent =
+      `${item.date || ""} · ${Math.max(1, Math.round((item.size || 0) / 1024))} KB`;
+    card.appendChild(info);
+    const row = document.createElement("div");
+    row.className = "media-actions";
+    const add = document.createElement("button");
+    add.className = "btn btn-primary";
+    add.type = "button";
+    add.textContent = "Add";
+    add.addEventListener("click", async () => {
+      try {
+        const r = await Native.call("mediaToChat", { uri: item.uri });
+        if (r.dataUrl) {
+          addPendingImages([r.dataUrl]);
+          showNativeToast("Added to your message");
+          closeMediaModal();
+        }
+      } catch (e) { showNativeToast(e.message); }
+    });
+    const open = document.createElement("button");
+    open.className = "btn btn-ghost";
+    open.type = "button";
+    open.textContent = "Open";
+    open.addEventListener("click", () => {
+      Native.call("openInGallery", { uri: item.uri }).catch(() => {});
+    });
+    const share = document.createElement("button");
+    share.className = "btn btn-ghost";
+    share.type = "button";
+    share.textContent = "↗";
+    share.title = "Share";
+    share.addEventListener("click", () => {
+      Native.call("shareUri", { uri: item.uri }).catch(() => {});
+    });
+    row.append(add, open, share);
+    card.appendChild(row);
+    grid.appendChild(card);
+  }
+}
+
+$("#media-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("#media-q").value.trim();
+  if (!q || !NATIVE) return;
+  const btn = e.target.querySelector("button[type=submit]");
+  btn.disabled = true;
+  btn.textContent = "Searching…";
+  try {
+    const r = await Native.call("searchMedia", { query: q });
+    showMediaResults(r.results || []);
+    if (r.needsSettings) Native.offerSettings(r.needsSettings);
+  } catch (err) {
+    showNativeToast(err.message || "Search failed");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Search";
+  }
+});
+
+/* Android section in Settings */
+$("#btn-server-url").addEventListener("click", () => {
+  Native.call("serverSettings", {}).catch(() => {});
+});
+$("#btn-app-info").addEventListener("click", async () => {
+  try {
+    const info = await Native.call("appInfo", {});
+    $("#app-info-msg").textContent =
+      `Personal AI ${info.version} · Android ${info.sdk} · ${info.package}`;
+    $("#app-info-msg").className = "settings-msg ok";
+  } catch (e) {
+    $("#app-info-msg").textContent = "✗ " + e.message;
+    $("#app-info-msg").className = "settings-msg err";
+  }
+});
 
 /* ------------------------------------------------------------------ */
 /* Memory                                                             */
@@ -576,6 +850,12 @@ async function boot() {
   showWelcome();
   // On desktop keep sidebar open; mobile starts collapsed.
   if (window.innerWidth <= 900) $("#sidebar").classList.add("collapsed");
+  // Native-only affordances (attach menu, app section).
+  if (NATIVE) {
+    attachWrap.hidden = false;
+    $("#app-native-note").hidden = false;
+    $("#app-native-row").hidden = false;
+  }
   $("#chat-input").focus();
 }
 

@@ -4,4 +4,8 @@
     <string name="settings">Server settings</string>
     <string name="connect">Connect</string>
     <string name="cancel">Cancel</string>
+    <string name="server_url_title">Where does your AI live?</string>
+    <string name="server_url_hint">http://10.0.2.2:8000 (emulator) · http://YOUR-PC-IP:8000 (Wi‑Fi)</string>
+    <string name="a11y_service_label">Personal AI screen control</string>
+    <string name="a11y_service_description">Optional: lets Personal AI perform home/back/recents actions and read the current app name when you ask it to. Enable only if you want voice control of navigation — you can turn it off at any time.</string>
 </resources>

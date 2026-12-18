@@ -230,7 +230,28 @@ class OfflineEngine:
         if re.fullmatch(r"(thanks|thank you|ty|cheers|bye|goodbye|see you)[.!]*", low):
             return "Anytime. I'll be here — everything's saved locally. 👋"
 
-        # 8. Fallback — honest about offline mode, still helpful.
+        # 8. Attached images — offline mode has no vision, say so honestly.
+        if "image(s) attached" in q:
+            n = 1
+            m = re.search(r"\[(\d+) image\(s\) attached\]", q)
+            if m:
+                n = int(m.group(1))
+            return (
+                f"I received your {n} "
+                f"{'image' if n == 1 else 'images'}, but I'm running in "
+                "**offline demo mode**, which has no vision capability — so I "
+                "won't pretend to see them.\n\n"
+                "To analyze photos, connect a vision-capable model in "
+                "**Settings**:\n"
+                "- **Ollama** with a vision model (e.g. `llava`, `qwen2.5-vl`, "
+                "`gemma3`)\n"
+                "- Any **OpenAI-compatible** endpoint with vision (e.g. "
+                "`gpt-4o-mini`)\n\n"
+                "On the Android app you can also attach photos directly from "
+                "the composer (📷) or capture them with the camera."
+            )
+
+        # 9. Fallback — honest about offline mode, still helpful.
         topic = q if len(q) <= 80 else q[:77] + "…"
         return (
             f"I'm currently in **offline demo mode**, so I can't give you a "

@@ -261,3 +261,47 @@ def test_settings_roundtrip_and_validation(client):
 
     # Restore offline for other tests.
     client.put("/api/settings", json={"engine": "offline"})
+
+
+# --------------------------------------------------------------------------
+# Attached images (vision path)
+# --------------------------------------------------------------------------
+
+_FAKE_JPEG = "data:image/jpeg;base64," + ("/9j/4AAQSkZJRg==..." * 3)
+
+
+def _chat_images(client: TestClient, images, message="what is in this photo?"):
+    return client.post(
+        "/api/chat",
+        json={
+            "message": message,
+            "timezone": "UTC",
+            "images": images,
+        },
+    )
+
+
+def test_offline_engine_honestly_declines_images(client):
+    """Offline mode must not pretend to see attached photos."""
+    resp = _chat_images(client, [_FAKE_JPEG])
+    assert resp.status_code == 200
+    text = ""
+    for block in resp.text.split("\n\n"):
+        for line in block.split("\n"):
+            if line.startswith("data: ") and '"t"' in line:
+                text += json.loads(line[6:])["t"]
+    assert "offline" in text.lower()
+    assert "vision" in text.lower() or "vision-capable" in text
+    # The attachment is recorded in history for later context.
+    sessions = client.get("/api/sessions").json()
+    msgs = client.get(f"/api/sessions/{sessions[0]['id']}/messages").json()
+    assert any("image(s) attached" in m["content"] for m in msgs)
+
+
+def test_images_reject_bad_payloads(client):
+    assert _chat_images(client, ["not-an-image"]).status_code == 422
+    assert _chat_images(client, ["data:image/png;base64,AAA"]).status_code == 200
+    too_many = [_FAKE_JPEG] * 5
+    assert _chat_images(client, too_many).status_code == 422
+    huge = "data:image/jpeg;base64," + "A" * 8_000_001
+    assert _chat_images(client, [huge]).status_code == 422

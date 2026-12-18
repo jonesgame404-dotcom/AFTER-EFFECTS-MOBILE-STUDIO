@@ -35,6 +35,7 @@ const T = {
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const recLang = navigator.language || "ru-RU";
+const NATIVE = !!(window.Native && window.Native.available);
 
 const state = {
   rec: null,
@@ -46,6 +47,9 @@ const state = {
   startedAt: null,
   timerId: null,
   turns: [], // {role, text}
+  nativeReady: null, // null = probing, true/false once voiceSupport answers
+  wake: localStorage.getItem("voice-wake") === "1",
+  pendingImages: [],
 };
 
 /* ---------------- helpers ---------------- */
@@ -138,9 +142,11 @@ async function askAI(message) {
       message,
       session_id: state.sessionId,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      images: state.pendingImages.slice(0, 4),
     }),
   });
   if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+  state.pendingImages = [];
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -188,7 +194,21 @@ function updateLiveReply(partial) {
 
 function speak(text) {
   return new Promise((resolve) => {
-    if (!state.tts || !("speechSynthesis" in window)) {
+    if (!state.tts) {
+      resolve();
+      return;
+    }
+    // Android: native TextToSpeech (speechSynthesis is unreliable in WebView).
+    if (NATIVE && state.nativeReady !== false) {
+      state.busy = true;
+      setStatus("speaking");
+      setLogoMode("speaking");
+      Native.call("speak", { text: stripForSpeech(text), lang: recLang })
+        .then(() => resolve())
+        .catch(() => resolve());
+      return;
+    }
+    if (!("speechSynthesis" in window)) {
       resolve();
       return;
     }
@@ -220,6 +240,19 @@ function speak(text) {
 
 /* ---------------- conversation flow ---------------- */
 
+/** Tail of every turn: resume listening or pause. */
+function finishTurn() {
+  state.busy = false;
+  if (state.wantListen) {
+    setStatus("listening");
+    setLogoMode("listening");
+    startRec();
+  } else {
+    setStatus("paused");
+    setLogoMode(null);
+  }
+}
+
 async function handleUtterance(text) {
   text = (text || "").trim();
   if (!text || state.busy) return;
@@ -231,6 +264,30 @@ async function handleUtterance(text) {
   els.cardLine.textContent = text;
   pushTurn("user", text);
 
+  // 1) Native Android action engine first — "open WhatsApp", "take a photo",
+  //    "battery", "set alarm 7:30" execute on-device, no server needed.
+  if (NATIVE) {
+    try {
+      const r = await Native.call("handleCommand", { text });
+      if (r && r.handled) {
+        const msg = r.message || (r.ok ? "Done." : "Failed.");
+        pushTurn("assistant", msg);
+        if (r.images && r.images.length) {
+          state.pendingImages.push(...r.images);
+          state.pendingImages = state.pendingImages.slice(-4);
+        }
+        if (r.needsSettings) Native.offerSettings(r.needsSettings);
+        await speak(msg);
+        finishTurn();
+        return;
+      }
+    } catch (e) {
+      console.warn("native handleCommand failed:", e);
+      // fall through to the server
+    }
+  }
+
+  // 2) Server chat (SSE) as before.
   try {
     const reply = await askAI(text);
     if (reply) pushTurn("assistant", reply);
@@ -245,21 +302,39 @@ async function handleUtterance(text) {
     return;
   }
 
-  state.busy = false;
-  if (state.wantListen) {
-    setStatus("listening");
-    setLogoMode("listening");
-    startRec();
-  } else {
-    setStatus("paused");
-    setLogoMode(null);
-  }
+  finishTurn();
 }
 
 /* ---------------- recognition ---------------- */
 
 function startRec() {
-  if (!SR || !state.wantListen || state.busy || state.recActive) return;
+  if (!state.wantListen || state.busy || state.recActive) return;
+
+  // Android: native SpeechRecognizer (webkitSpeechRecognition is absent
+  // inside WebView — this is the fix for voice on the APK).
+  if (NATIVE) {
+    if (state.nativeReady === false) {
+      if (!SR) {
+        els.fallback.hidden = false;
+        setStatus("noSpeech");
+      }
+      return;
+    }
+    if (state.nativeReady === null) {
+      // voiceSupport probe still in flight — retry shortly.
+      setTimeout(startRec, 300);
+      return;
+    }
+    state.recActive = true;
+    Native.call("startVoice", { lang: recLang, wake: state.wake })
+      .catch((e) => {
+        console.warn("startVoice failed:", e);
+        state.recActive = false;
+      });
+    return;
+  }
+
+  if (!SR) return;
   try {
     state.rec.start();
   } catch (_) {
@@ -268,6 +343,13 @@ function startRec() {
 }
 
 function stopRec() {
+  if (NATIVE) {
+    if (state.recActive) {
+      state.recActive = false;
+      Native.call("stopVoice", {}).catch(() => {});
+    }
+    return;
+  }
   if (state.rec && state.recActive) {
     try {
       state.rec.stop();
@@ -276,6 +358,29 @@ function stopRec() {
 }
 
 function initRec() {
+  if (NATIVE) {
+    Native.call("voiceSupport", {})
+      .then((s) => {
+        state.nativeReady = !!(s && s.stt);
+        if (!state.nativeReady && !SR) {
+          els.mic.disabled = true;
+          els.mic.style.opacity = 0.45;
+          els.fallback.hidden = false;
+          setStatus("noSpeech");
+        }
+      })
+      .catch(() => {
+        state.nativeReady = false;
+        if (!SR) {
+          els.mic.disabled = true;
+          els.mic.style.opacity = 0.45;
+          els.fallback.hidden = false;
+          setStatus("noSpeech");
+        }
+      });
+    wireNativeVoiceEvents();
+    return;
+  }
   if (!SR) {
     els.mic.disabled = true;
     els.mic.style.opacity = 0.45;
@@ -326,10 +431,67 @@ function initRec() {
   state.rec = rec;
 }
 
+/* ---------------- native voice events (Android) ---------------- */
+
+function wireNativeVoiceEvents() {
+  Native.on("partial", (ev) => {
+    if (state.busy) return;
+    if (ev.text && (state.wantListen || !NATIVE)) {
+      els.cardLine.hidden = false;
+      els.cardLine.textContent = ev.text;
+    }
+  });
+  Native.on("final", (ev) => {
+    if (ev.text) handleUtterance(ev.text);
+  });
+  Native.on("wake", () => {
+    setStatus("listening");
+    setLogoMode("listening");
+  });
+  Native.on("started", () => {
+    state.recActive = true;
+  });
+  Native.on("stopped", () => {
+    state.recActive = false;
+    if (state.wantListen && !state.busy) setTimeout(startRec, 250);
+  });
+  Native.on("error", (ev) => {
+    if (ev.code === "denied") {
+      state.wantListen = false;
+      state.recActive = false;
+      els.mic.classList.remove("live");
+      els.fallback.hidden = false;
+      setStatus("micDenied");
+      setLogoMode(null);
+    } else if (ev.code === "unavailable") {
+      state.nativeReady = false;
+      if (!SR) {
+        els.mic.disabled = true;
+        els.mic.style.opacity = 0.45;
+        els.fallback.hidden = false;
+        setStatus("noSpeech");
+      }
+    } else if (ev.code === "no-speech") {
+      // Silent miss: keep the loop alive while the user wants to listen.
+      state.recActive = false;
+      if (state.wantListen && !state.busy) setTimeout(startRec, 300);
+    } else {
+      state.recActive = false;
+      if (state.wantListen && !state.busy) setTimeout(startRec, 800);
+    }
+  });
+}
+
 /* ---------------- controls ---------------- */
 
 els.mic.addEventListener("click", () => {
-  if (!SR) {
+  if (NATIVE) {
+    if (state.nativeReady === false && !SR) {
+      els.fallback.hidden = false;
+      els.fallbackInput.focus();
+      return;
+    }
+  } else if (!SR) {
     els.fallback.hidden = false;
     els.fallbackInput.focus();
     return;
@@ -354,10 +516,13 @@ els.mic.addEventListener("click", () => {
 els.speaker.addEventListener("click", () => {
   state.tts = !state.tts;
   els.speaker.classList.toggle("on", state.tts);
-  if (!state.tts && "speechSynthesis" in window) {
-    try {
-      window.speechSynthesis.cancel();
-    } catch (_) { /* noop */ }
+  if (!state.tts) {
+    if (NATIVE) Native.call("stopSpeak", {}).catch(() => {});
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) { /* noop */ }
+    }
   }
 });
 
@@ -366,6 +531,7 @@ els.end.addEventListener("click", () => {
   state.busy = false;
   els.mic.classList.remove("live");
   stopRec();
+  if (NATIVE) Native.call("stopSpeak", {}).catch(() => {});
   if ("speechSynthesis" in window) {
     try {
       window.speechSynthesis.cancel();
@@ -410,9 +576,30 @@ els.menu.addEventListener("click", (e) => {
     state.turns = [];
     renderCardLine();
     renderSheet();
+  } else if (action === "wake") {
+    state.wake = !state.wake;
+    localStorage.setItem("voice-wake", state.wake ? "1" : "0");
+    const btn = $("#btn-wake");
+    if (btn) {
+      btn.textContent = state.wake
+        ? "🔔 Слово-активация: вкл («jarvis»)"
+        : "🔔 Слово-активация: выкл";
+    }
+    showNativeToastVoice(
+      state.wake
+        ? "Say «jarvis» to start a command"
+        : "Wake word off",
+    );
   }
   els.menu.hidden = true;
 });
+
+function showNativeToastVoice(msg) {
+  if (!NATIVE) return;
+  try {
+    Native.call("toast", { text: msg }).catch(() => {});
+  } catch (_) { /* noop */ }
+}
 
 /* sheet + pill */
 function openSheet() {
@@ -451,9 +638,17 @@ window.addEventListener("beforeunload", () => {
   try {
     state.rec && state.rec.abort();
     window.speechSynthesis && window.speechSynthesis.cancel();
+    if (NATIVE) {
+      Native.call("stopVoice", {}).catch(() => {});
+      Native.call("stopSpeak", {}).catch(() => {});
+    }
   } catch (_) { /* noop */ }
 });
 
 /* boot */
 initRec();
 renderSheet();
+if (NATIVE && state.wake) {
+  const btn = $("#btn-wake");
+  if (btn) btn.textContent = "🔔 Слово-активация: вкл («jarvis»)";
+}

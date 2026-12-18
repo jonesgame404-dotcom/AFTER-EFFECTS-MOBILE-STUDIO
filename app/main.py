@@ -17,7 +17,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import ROOT
 from app.state import get_state
@@ -38,6 +38,21 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=32000)
     session_id: Optional[str] = None
     timezone: str = ""
+    # Inline images for vision engines: data URLs ("data:image/jpeg;base64,…").
+    # Kept out of persisted history — only the current turn sees them.
+    images: List[str] = Field(default_factory=list)
+
+    @field_validator("images")
+    @classmethod
+    def _check_images(cls, v: List[str]) -> List[str]:
+        if len(v) > 4:
+            raise ValueError("at most 4 images per message")
+        for u in v:
+            if not u.startswith("data:image/") or ";base64," not in u:
+                raise ValueError("images must be data:image/...;base64 URLs")
+            if len(u) > 8_000_000:
+                raise ValueError("image too large (max ~6 MB each)")
+        return v
 
 
 class SessionCreateIn(BaseModel):
@@ -177,8 +192,12 @@ async def api_chat(body: ChatIn, request: Request) -> StreamingResponse:
         session = state.conversations.create(title=title or "New chat")
         session_id = session.session_id
 
-    # Persist the user turn.
-    state.conversations.save_message(session_id, "user", body.message)
+    # Persist the user turn (images are turn-local; note their presence so
+    # later context knows a photo was attached).
+    saved_text = body.message
+    if body.images:
+        saved_text = f"{body.message} [{len(body.images)} image(s) attached]"
+    state.conversations.save_message(session_id, "user", saved_text)
 
     # Build OpenJarvis Message history (system + recent turns).
     from openjarvis.core.types import Message, Role
@@ -228,6 +247,32 @@ async def api_chat(body: ChatIn, request: Request) -> StreamingResponse:
             engine_kwargs: Dict[str, Any] = {}
             if settings.engine == "offline":
                 engine_kwargs["timezone"] = tz
+
+            # Attach the current turn's images in the shape each engine wants:
+            #   openai → OpenAI vision content parts (image_url data URLs)
+            #   ollama → Message.images (raw base64, Ollama /api/chat field)
+            #   offline → text marker only (it answers honestly, no vision)
+            if body.images:
+                for i in range(len(messages) - 1, -1, -1):
+                    if getattr(messages[i], "role", None) == Role.USER:
+                        if settings.engine == "openai":
+                            text = messages[i].content or ""
+                            messages[i].content = [
+                                {"type": "text", "text": text},
+                                *[
+                                    {
+                                        "type": "image_url",
+                                        "image_url": {"url": u},
+                                    }
+                                    for u in body.images
+                                ],
+                            ]
+                        elif settings.engine == "ollama":
+                            messages[i].images = [
+                                u.split(";base64,", 1)[1]
+                                for u in body.images
+                            ]
+                        break
             try:
                 stream = engine.stream(
                     messages,

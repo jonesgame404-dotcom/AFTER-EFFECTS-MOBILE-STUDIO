@@ -12,6 +12,9 @@ on:
 permissions:
   contents: write
 
+env:
+  APP_VERSION: "1.1.0"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -47,7 +50,7 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Build release APK
+      - name: Test + build release APK
         working-directory: android
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,8 +61,12 @@ jobs:
             java -version 2>&1 || true
             gradle --version 2>&1 || true
             echo "ANDROID_HOME=$ANDROID_HOME"
-            echo "=== build ==="
-            gradle assembleRelease --no-daemon --stacktrace 2>&1 || CODE=$?
+            echo "=== unit tests (ActionEngine) ==="
+            gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 || CODE=$?
+            if [ "$CODE" -eq 0 ]; then
+              echo "=== build ==="
+              gradle assembleRelease --no-daemon --stacktrace 2>&1 || CODE=$?
+            fi
           } > build.log
           echo "exit=$CODE" >> build.log
           # Publish the log to the branch so it can be read via the API.
@@ -95,36 +102,53 @@ jobs:
             --ks release.jks \
             --ks-pass pass:android \
             --key-pass pass:android \
-            --out PersonalAI-v1.0.0.apk \
+            --out PersonalAI-v${APP_VERSION}.apk \
             aligned.apk
-          "$BT/apksigner" verify --print-certs PersonalAI-v1.0.0.apk | head -5
+          "$BT/apksigner" verify --print-certs PersonalAI-v${APP_VERSION}.apk | head -5
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: PersonalAI-apk
-          path: PersonalAI-v1.0.0.apk
+          path: PersonalAI-v${{ env.APP_VERSION }}.apk
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view android-v1.0.0 > /dev/null 2>&1; then
-            gh release upload android-v1.0.0 PersonalAI-v1.0.0.apk --clobber
+          TAG="android-v${APP_VERSION}"
+          APK="PersonalAI-v${APP_VERSION}.apk"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
           else
-            gh release create android-v1.0.0 PersonalAI-v1.0.0.apk \
-              --title "Personal AI v1.0.0 (Android)" \
+            gh release create "$TAG" "$APK" \
+              --title "Personal AI v${APP_VERSION} (Android)" \
               --notes "$(cat <<'EOF'
-          Personal AI — local-first assistant built on OpenJarvis.
+          ## Personal AI — full Android assistant (v1.1.0)
 
-          **What's inside:** a signed Android WebView shell for the Personal AI
-          web app. On first launch, enter your server address:
-          - Emulator: `http://10.0.2.2:8000`
-          - Phone on same Wi-Fi: `http://YOUR-PC-IP:8000`
-          - Public deployment: `https://your-host`
+          Native Kotlin app around the OpenJarvis-based Personal AI web app:
 
-          Start the server with `./run.sh`, then open the app and tap ⚙ to set
-          the URL. Requires Android 8.0+ (API 26).
+          - **App launcher** — "open WhatsApp / YouTube / camera / settings" via
+            PackageManager + Intents, with clear "not installed" errors
+          - **Photos** — Android Photo Picker, MediaStore search (name/date),
+            display in chat, share intents, multi-select
+          - **Camera** — real capture (front/rear), saved to gallery, attached
+            to chat for AI analysis
+          - **Voice** — Android SpeechRecognizer + TextToSpeech (EN/HI/TA/KN),
+            continuous conversation, optional in-app wake word ("jarvis")
+          - **Device** — battery, Wi‑Fi/Bluetooth, contacts, dialer (with
+            confirmation), alarms, maps, notifications (opt-in), SAF folder
+            browsing, battery-friendly lifecycle
+
+          ### Setup
+          1. Start the server: `./run.sh`
+          2. Install this APK (Android 8.0+)
+          3. First launch → enter your server URL:
+             - Emulator: `http://10.0.2.2:8000`
+             - Phone on same Wi‑Fi: `http://YOUR-PC-IP:8000`
+             - Public: `https://your-host`
+
+          Permissions are requested per action, never all at once.
           EOF
             )"
           fi

@@ -17,7 +17,9 @@ default.
 | Feature | What it does |
 | --- | --- |
 | 💬 **Streaming chat** | SSE-streamed responses, markdown rendering, conversation history |
-| 🎙 **Voice mode** | Call-style speech screen at `/voice` — speak (Web Speech API), hear answers (TTS), live timer & transcript |
+| 🎙 **Voice mode** | Call-style speech screen at `/voice` — speak (Web Speech API in browsers, native SpeechRecognizer in the Android app), hear answers (TTS), live timer & transcript, optional “jarvis” wake word |
+| 📱 **Android app** | Native Kotlin APK: opens installed apps, photo picker/camera/MediaStore, device status, alarms, dialer (confirmed), per-action runtime permissions — see [`android/README.md`](android/README.md) |
+| 🖼 **Image attachments** | Attach photos from the composer (Android picker/camera); sent to vision-capable engines (Ollama `images` / OpenAI content parts), offline mode answers honestly |
 | 🧠 **Long-term memory** | Say *“remember that …”* — facts persist in OpenJarvis' `FactStore` and are injected into every system prompt |
 | ⚡ **Skills** | 20 bundled OpenJarvis skills discovered at runtime, listed and surfaced to the model via the XML skill catalog |
 | 🗂 **Conversations** | SQLite-backed sessions (OpenJarvis `SessionStore`) with rename/delete |
@@ -62,15 +64,31 @@ PYTHONPATH=vendor .venv/bin/python -m uvicorn app.main:app \
 
 Or simply: `./run.sh`
 
-### 📱 Android APK
+### 📱 Android APK (v1.1.0 — full assistant)
 
-A signed APK is built automatically by GitHub Actions and published on the
+A signed APK is built automatically by GitHub Actions (unit tests + build)
+and published on the
 **[Releases](https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/latest)**
-page (tag `android-v1.0.0`). The app is a native WebView shell for this web
-app — on first launch, enter your server URL (emulator `http://10.0.2.2:8000`,
-LAN `http://YOUR-PC-IP:8000`, or your deployment). Source lives in
-[`android/`](android/) and the workflow in
-[`.github/workflows/apk.yml`](.github/workflows/apk.yml).
+page (tag `android-v1.1.0`). It is a **native Kotlin app**, not a bare shell:
+
+- 📲 **Open installed apps** by voice/text — *"Open WhatsApp / YouTube /
+  camera / phone settings"* via PackageManager + Intents, with clear
+  "not installed" messages
+- 🖼 **Photos & gallery** — Android Photo Picker, MediaStore search by
+  name/date, images displayed in chat, multi-select, share intents
+- 📷 **Camera** — real photo/video capture (front/rear), saved to the
+  gallery and attached to the AI
+- 🎙 **Voice** — Android SpeechRecognizer + TextToSpeech (English, Hindi,
+  Tamil, Kannada…), continuous conversation, optional "jarvis" wake word
+- 🔋 **Device status** — battery, Wi-Fi/Bluetooth, contacts & dialer
+  (confirmed), alarms, maps, opt-in notification reading, SAF file browsing
+
+Permissions are requested **per action** at the moment they are needed —
+never all at startup. On first launch, enter your server URL (emulator
+`http://10.0.2.2:8000`, LAN `http://YOUR-PC-IP:8000`, or your deployment).
+Source: [`android/`](android/) · workflow:
+[`.github/workflows/apk.yml`](.github/workflows/apk.yml) ·
+capability matrix + device test checklist: [`android/README.md`](android/README.md).
 
 ### Connecting a real model
 

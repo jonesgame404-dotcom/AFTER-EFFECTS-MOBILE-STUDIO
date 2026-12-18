@@ -69,7 +69,18 @@
           </div>
         </div>
 
+        <div id="attach-strip" class="attach-strip hidden"></div>
         <form id="chat-form" class="composer">
+          <div class="attach-wrap" id="attach-wrap" hidden>
+            <button id="btn-attach" type="button" class="btn btn-ghost icon-only"
+                    title="Attach" aria-label="Attach">📎</button>
+            <div id="attach-menu" class="attach-menu hidden">
+              <button type="button" data-act="photos">🖼️ Photos</button>
+              <button type="button" data-act="camera">📷 Camera</button>
+              <button type="button" data-act="gallery">🔍 Gallery search</button>
+              <button type="button" data-act="file">📁 File</button>
+            </div>
+          </div>
           <textarea id="chat-input" rows="1" placeholder="Message Personal AI…  (Enter to send, Shift+Enter for newline)"></textarea>
           <button id="btn-send" type="submit" class="btn btn-primary send-btn" title="Send">➤</button>
         </form>
@@ -189,6 +200,18 @@
           <div id="settings-msg" class="settings-msg"></div>
 
           <hr />
+          <h2>📱 Android app</h2>
+          <p class="muted" id="app-native-note" hidden>
+            Running inside the Personal AI Android app — device actions
+            (opening apps, camera, photos, voice) are handled natively.
+          </p>
+          <div class="btn-row" id="app-native-row" hidden>
+            <button id="btn-server-url" class="btn btn-ghost">Change server address</button>
+            <button id="btn-app-info" class="btn btn-ghost">App info</button>
+          </div>
+          <div id="app-info-msg" class="settings-msg"></div>
+
+          <hr />
           <h2>About this app</h2>
           <p class="muted">
             Personal AI is a local-first assistant built on the
@@ -201,6 +224,24 @@
     </main>
   </div>
 
+  <!-- Gallery search modal (Android) -->
+  <div id="media-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h3>🔍 Gallery search</h3>
+        <button id="media-close" class="btn btn-ghost icon-only" aria-label="Close">✕</button>
+      </header>
+      <form id="media-form" class="inline-form">
+        <input id="media-q" type="text" maxlength="80"
+               placeholder="Search photos by name or date (IMG_, 2024, holiday…)" />
+        <button class="btn btn-primary" type="submit">Search</button>
+      </form>
+      <div id="media-results" class="media-grid"></div>
+      <div id="media-empty" class="empty-state hidden">No matches</div>
+    </div>
+  </div>
+
+  <script src="/static/native.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
