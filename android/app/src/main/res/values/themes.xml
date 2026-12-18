@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PersonalAI" parent="Theme.MaterialComponents.Dark.NoActionBar">
+    <style name="Theme.PersonalAI" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
         <item name="colorPrimaryVariant">@color/accent</item>
         <item name="colorSecondary">@color/accent_light</item>
@@ -20,11 +20,7 @@
     <style name="BottomNav" parent="Widget.MaterialComponents.BottomNavigationView.Colored">
         <item name="itemIconTint">@color/nav_tint</item>
         <item name="itemTextColor">@color/nav_tint</item>
-        <item name="itemActiveIndicatorStyle">@style/NavIndicator</item>
         <item name="android:background">@color/surface</item>
     </style>
 
-    <style name="NavIndicator" parent="Widget.MaterialComponents.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">@color/accent</item>
-    </style>
 </resources>
