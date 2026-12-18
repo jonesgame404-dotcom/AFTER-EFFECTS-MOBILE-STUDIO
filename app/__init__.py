@@ -14,8 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # All runtime state (sessions.db, facts.jsonl, SOUL.md, settings.json) lives
-# here so the workspace stays the single source of truth.
-DATA_DIR = ROOT / "data"
+# here so the workspace stays the single source of truth. Honor an explicit
+# OPENJARVIS_HOME override first (tests point it at a temp dir), otherwise
+# default to <repo>/data.
+_env_home = os.environ.get("OPENJARVIS_HOME")
+DATA_DIR = Path(_env_home).expanduser() if _env_home else (ROOT / "data")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # OPENJARVIS_HOME must be set BEFORE any openjarvis import resolves paths.

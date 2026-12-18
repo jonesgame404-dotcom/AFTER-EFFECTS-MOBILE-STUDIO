@@ -93,6 +93,10 @@ memory, skills, setup guidance). For open-ended conversation:
 PYTHONPATH=vendor .venv/bin/python -m uvicorn app.main:app --reload
 
 # frontend: edit web/*.js — no build step; just refresh the browser
+
+# tests (offline engine, isolated temp state dir — 14 end-to-end checks)
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pytest
 ```
 
 ## Credits

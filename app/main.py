@@ -221,13 +221,20 @@ async def api_chat(body: ChatIn, request: Request) -> StreamingResponse:
                     "model": model,
                 },
             )
+            # Only the offline engine understands `timezone`; the real engines
+            # spread **kwargs into their wire payloads (OpenAI-compatible
+            # servers reject unknown fields). Timezone already reaches the
+            # model via the system prompt built above.
+            engine_kwargs: Dict[str, Any] = {}
+            if settings.engine == "offline":
+                engine_kwargs["timezone"] = tz
             try:
                 stream = engine.stream(
                     messages,
                     model=model,
                     temperature=settings.temperature,
                     max_tokens=settings.max_tokens,
-                    timezone=tz,
+                    **engine_kwargs,
                 )
                 async for token in stream:
                     if await request.is_disconnected():
