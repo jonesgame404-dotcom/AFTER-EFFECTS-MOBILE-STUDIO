@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#0A0C10">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        app:title="Voice"
+        app:titleTextColor="@color/text"
+        app:menu="@menu/menu_voice" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="14dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Personal AI"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/timer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/muted"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:text="00:00" />
+
+        <TextView
+            android:id="@+id/card_line"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:textColor="@color/text"
+            android:textSize="15sp"
+            android:maxLines="3"
+            android:ellipsize="end"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:gravity="center">
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/voice_idle"
+            android:textColor="@color/muted"
+            android:textSize="15sp"
+            android:textStyle="italic" />
+
+        <FrameLayout
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_marginTop="18dp">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/voice_logo" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@color/white" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="48dp"
+                    android:background="@color/white" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/transcript"
+        android:layout_width="match_parent"
+        android:layout_height="150dp"
+        android:clipToPadding="false"
+        android:paddingHorizontal="16dp"
+        android:background="#00000000" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingVertical="18dp">
+
+        <ImageButton
+            android:id="@+id/btn_speaker"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:layout_marginEnd="26dp"
+            android:background="@drawable/ctrl_dark"
+            android:src="@drawable/ic_volume"
+            android:scaleType="centerInside"
+            android:padding="16dp"
+            android:contentDescription="Speaker"
+            app:tint="@color/white" />
+
+        <ImageButton
+            android:id="@+id/btn_mic"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:layout_marginEnd="26dp"
+            android:background="@drawable/ctrl_white"
+            android:src="@drawable/ic_mic"
+            android:scaleType="centerInside"
+            android:padding="16dp"
+            android:contentDescription="Microphone"
+            app:tint="#10131A" />
+
+        <ImageButton
+            android:id="@+id/btn_end"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:background="@drawable/ctrl_red"
+            android:src="@drawable/ic_call_end"
+            android:scaleType="centerInside"
+            android:padding="16dp"
+            android:contentDescription="End"
+            app:tint="@color/white" />
+    </LinearLayout>
+</LinearLayout>

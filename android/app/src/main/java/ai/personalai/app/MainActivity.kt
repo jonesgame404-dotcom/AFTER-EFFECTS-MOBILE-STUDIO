@@ -1,85 +1,89 @@
 package ai.personalai.app
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
-import android.text.InputType
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.provider.Settings
+import android.util.Log
 import android.widget.EditText
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import ai.personalai.app.bridge.AppBridge
+import ai.personalai.app.databinding.ActivityMainBinding
 import ai.personalai.app.engine.ActionEngine
 import ai.personalai.app.engine.ActionExecutor
 import ai.personalai.app.media.MediaOps
-import ai.personalai.app.services.NotificationReader
-import ai.personalai.app.services.ScreenControlService
+import ai.personalai.app.net.Api
+import ai.personalai.app.ui.ChatFragment
+import ai.personalai.app.ui.Markdown
+import ai.personalai.app.ui.MemoryFragment
+import ai.personalai.app.ui.MessagesAdapter
+import ai.personalai.app.ui.SkillsFragment
+import ai.personalai.app.ui.SettingsFragment
+import ai.personalai.app.ui.VoiceFragment
 import ai.personalai.app.util.Pending
 import ai.personalai.app.voice.NativeSpeech
 import ai.personalai.app.voice.NativeTts
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
 /**
- * Native host for the Personal AI web app.
+ * Host activity for the fully native UI (no WebView anywhere).
  *
- * - WebView loads the server UI (existing design preserved)
- * - [AppBridge] exposes real device capabilities to web JS
- * - [ActionExecutor] runs voice/text commands against Android APIs
- * - Runtime permissions are requested lazily, per action, via
- *   Activity Result APIs — never all at startup
+ * Owns the shared device layer (MediaOps, ActionExecutor, Speech, TTS),
+ * permission / confirmation dialogs, the pickers the executor drives,
+ * chat session persistence and the bottom navigation.
+ *
+ * The `requestPermission` / `canAskAgain` / `confirmAction` / `launch*` /
+ * `emitEvent` members are the contract ActionExecutor, MediaOps,
+ * NativeSpeech and NativeTts call into — keep their signatures stable.
  */
 class MainActivity : AppCompatActivity() {
 
-    lateinit var webView: WebView
-        private set
+    companion object {
+        private const val TAG = "MainActivity"
+        private const val REQ_SHARED = "asked_"
+        // Large data-URLs are not persisted across process death.
+        private const val MAX_SAVED_IMAGE = 32 * 1024
+    }
+
+    lateinit var prefs: SharedPreferences
     lateinit var mediaOps: MediaOps
-        private set
     lateinit var executor: ActionExecutor
-        private set
-    lateinit var speech: NativeSpeech
-        private set
-    lateinit var tts: NativeTts
-        private set
+    var speech: NativeSpeech? = null
+    var tts: NativeTts? = null
 
+    /** Shared chat session (chat + voice tabs answer in it). */
+    var sessionId = ""
+
+    /** Voice events from NativeSpeech / NativeTts (delivered on main). */
+    var onNativeEvent: ((JSONObject) -> Unit)? = null
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var chatFragment: ChatFragment
+    private lateinit var voiceFragment: VoiceFragment
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingCallbacks = HashMap<String, (JSONObject) -> Unit>()
+    private var pendingSeq = 0L
+
+    private var serverDialogShowing = false
     private var pendingPermissionCb: ((Boolean) -> Unit)? = null
-    private var webPermissionRequest: PermissionRequest? = null
-    private var pageHadError = false
-
-    // ------------------------------------------------------------------
-    // Activity Result launchers (registered before STARTED)
-    // ------------------------------------------------------------------
-
-    private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            markAsked(currentPermission ?: "")
-            val cb = pendingPermissionCb
-            pendingPermissionCb = null
-            cb?.invoke(granted)
-        }
-
     private var currentPermission: String? = null
 
-    private val permissionsLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { map ->
-            val cb = pendingPermissionCb
-            pendingPermissionCb = null
-            cb?.invoke(map.values.any { it })
-        }
+    /* ---------------------------------------------------------------- */
+    /* Activity Result launchers (driven by MediaOps / pickers)          */
+    /* ---------------------------------------------------------------- */
 
     private val cameraLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -97,7 +101,9 @@ class MainActivity : AppCompatActivity() {
             val data = result.data
             if (result.resultCode == RESULT_OK && data != null) {
                 data.clipData?.let { clip ->
-                    for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i).uri?.let { uris.add(it) }
+                    }
                 }
                 data.data?.let { if (uris.isEmpty()) uris.add(it) }
             }
@@ -114,195 +120,138 @@ class MainActivity : AppCompatActivity() {
             mediaOps.onDocPicked(result.data?.data, result.resultCode == RESULT_OK)
         }
 
-    // ------------------------------------------------------------------
-    // Lifecycle
-    // ------------------------------------------------------------------
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val cb = pendingPermissionCb
+            pendingPermissionCb = null
+            currentPermission = null
+            cb?.invoke(granted)
+        }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /* ---------------------------------------------------------------- */
+    /* Lifecycle                                                         */
+    /* ---------------------------------------------------------------- */
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        webView = WebView(this)
-        setContentView(webView)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
+        Markdown.init(this)
+
+        prefs = getSharedPreferences("personal_ai", MODE_PRIVATE)
+        Api.baseUrl = (prefs.getString("server", "") ?: "").ifBlank { Api.baseUrl }
+        sessionId = prefs.getString("session", "") ?: ""
+
+        Api.ErrorHandler = { message ->
+            mainHandler.post {
+                if (!serverDialogShowing && !isFinishing && !isDestroyed) {
+                    showServerDialog("Cannot reach OpenJarvis server ($message)")
+                }
+            }
+        }
+
+        // --- Device / AI singletons ---------------------------------
         mediaOps = MediaOps(this)
         executor = ActionExecutor(this)
         speech = NativeSpeech(this)
         tts = NativeTts(this)
 
-        setupWebView()
+        // --- Fragments ------------------------------------------------
+        chatFragment = ChatFragment.newInstance()
+        voiceFragment = VoiceFragment.newInstance()
+        val memory = MemoryFragment.newInstance()
+        val skills = SkillsFragment.newInstance()
+        val settings = SettingsFragment.newInstance()
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
+        val tx = supportFragmentManager.beginTransaction()
+        tx.add(R.id.container, chatFragment, "chat")
+        tx.add(R.id.container, voiceFragment, "voice")
+        tx.add(R.id.container, memory, "memory")
+        tx.add(R.id.container, skills, "skills")
+        tx.add(R.id.container, settings, "settings")
+        tx.hide(voiceFragment)
+        tx.hide(memory)
+        tx.hide(skills)
+        tx.hide(settings)
+        tx.commitNow()
+
+        binding.nav.setOnItemSelectedListener { item ->
+            val tag = when (item.itemId) {
+                R.id.nav_voice -> "voice"
+                R.id.nav_memory -> "memory"
+                R.id.nav_skills -> "skills"
+                R.id.nav_settings -> "settings"
+                else -> "chat"
             }
-        })
-
-        val savedUrl = prefs().getString(KEY_URL, null)
-        if (savedUrl.isNullOrBlank()) {
-            showServerDialog(firstRun = true)
-        } else {
-            webView.loadUrl(savedUrl)
+            showTab(tag)
+            true
         }
+
+        // Restore the tab the user was on (or first-run setup).
+        if (savedInstanceState == null) {
+            binding.nav.selectedItemId = R.id.nav_chat
+            val server = prefs.getString("server", "") ?: ""
+            if (prefs.getBoolean("server_asked", false)) {
+                if (server.isBlank()) {
+                    mainHandler.postDelayed({ showServerDialog(null) }, 400)
+                }
+            } else {
+                prefs.edit().putBoolean("server_asked", true).apply()
+                mainHandler.postDelayed({ showServerDialog(null) }, 400)
+            }
+        } else {
+            when (savedInstanceState.getInt("selected", R.id.nav_chat)) {
+                R.id.nav_voice -> binding.nav.selectedItemId = R.id.nav_voice
+                R.id.nav_memory -> binding.nav.selectedItemId = R.id.nav_memory
+                R.id.nav_skills -> binding.nav.selectedItemId = R.id.nav_skills
+                R.id.nav_settings -> binding.nav.selectedItemId = R.id.nav_settings
+                else -> binding.nav.selectedItemId = R.id.nav_chat
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("selected", binding.nav.selectedItemId)
     }
 
     override fun onPause() {
         super.onPause()
-        // Stop listening while backgrounded — saves battery, avoids the OS
-        // killing background mic access anyway.
-        speech.stop()
+        // Stop recognition while not in the foreground; VoiceFragment
+        // re-arms from onResume when its wantListen flag is set.
+        voiceFragment.pauseListening()
     }
 
     override fun onDestroy() {
-        speech.destroy()
-        tts.shutdown()
+        tts?.shutdown()
+        speech?.destroy()
         super.onDestroy()
     }
 
-    private fun prefs() = getSharedPreferences("config", MODE_PRIVATE)
+    /* ---------------------------------------------------------------- */
+    /* Tabs                                                              */
+    /* ---------------------------------------------------------------- */
 
-    // ------------------------------------------------------------------
-    // WebView setup
-    // ------------------------------------------------------------------
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        val s = webView.settings
-        s.javaScriptEnabled = true
-        s.domStorageEnabled = true
-        s.mediaPlaybackRequiresUserGesture = false
-        s.allowFileAccess = false
-        s.allowContentAccess = true
-        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        s.cacheMode = WebSettings.LOAD_DEFAULT
-
-        webView.addJavascriptInterface(AppBridge(this), "NativeBridge")
-
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest,
-            ): Boolean = false // keep everything inside the app
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                pageHadError = false
-                setOfflineBanner(false)
-                super.onPageStarted(view, url, favicon)
-            }
-
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: android.webkit.WebResourceError?,
-            ) {
-                if (request?.isForMainFrame == true) {
-                    pageHadError = true
-                    setOfflineBanner(true)
-                }
-                super.onReceivedError(view, request, error)
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                if (!pageHadError) setOfflineBanner(false)
-                super.onPageFinished(view, url)
-            }
+    private fun showTab(tag: String) {
+        val tx = supportFragmentManager.beginTransaction()
+        val target = supportFragmentManager.findFragmentByTag(tag) ?: return
+        for (f in supportFragmentManager.fragments) {
+            if (f !== target && f.isAdded && !f.isHidden) tx.hide(f)
         }
+        if (target.isHidden) tx.show(target)
+        tx.commitAllowingStateLoss()
 
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    val wanted = request.resources.toList()
-                    val need = when {
-                        PermissionRequest.RESOURCE_AUDIO_CAPTURE in wanted ->
-                            Manifest.permission.RECORD_AUDIO
-                        PermissionRequest.RESOURCE_VIDEO_CAPTURE in wanted ->
-                            Manifest.permission.CAMERA
-                        else -> null
-                    }
-                    if (need == null) {
-                        request.deny()
-                        return@runOnUiThread
-                    }
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, need) ==
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        request.grant(request.resources)
-                        return@runOnUiThread
-                    }
-                    // First: satisfy the runtime permission ourselves…
-                    webPermissionRequest = request
-                    requestPermission(need) { granted ->
-                        // …then answer the WebView's pending request.
-                        val pending = webPermissionRequest
-                        webPermissionRequest = null
-                        if (granted) pending?.grant(pending.resources) else pending?.deny()
-                    }
-                }
-            }
+        if (tag != "voice") {
+            voiceFragment.pauseListening()
+        } else {
+            voiceFragment.resumeListening()
         }
     }
 
-    private fun setOfflineBanner(show: Boolean) {
-        val js = """
-            (function(){
-              var id='__native_offline_banner';
-              var el=document.getElementById(id);
-              if (${if (show) "true" else "false"}) {
-                if(!el){
-                  el=document.createElement('div');
-                  el.id=id;
-                  el.textContent='⚠ Server unreachable — tap to retry';
-                  el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:2147483647;'+
-                    'background:#b91c1c;color:#fff;padding:12px 16px;font:15px system-ui,sans-serif;'+
-                    'text-align:center;cursor:pointer';
-                  el.onclick=function(){location.reload();};
-                  document.documentElement.appendChild(el);
-                }
-              } else if(el){ el.remove(); }
-            })();
-        """.trimIndent()
-        webView.evaluateJavascript(js, null)
-    }
-
-    // ------------------------------------------------------------------
-    // Server URL dialog (first run + ⚙)
-    // ------------------------------------------------------------------
-
-    fun showServerDialog(firstRun: Boolean) {
-        val input = EditText(this).apply {
-            hint = getString(R.string.server_url_hint)
-            setText(prefs().getString(KEY_URL, "http://10.0.2.2:8000"))
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
-            setSelection(text.length)
-        }
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val container = android.widget.FrameLayout(this).apply {
-            addView(input)
-            setPadding(pad, pad / 2, pad, 0)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.server_url_title)
-            .setMessage("Emulator: http://10.0.2.2:8000 · Phone on same Wi‑Fi: http://YOUR-PC-IP:8000 · Public: https://your-host")
-            .setView(container)
-            .setCancelable(!firstRun)
-            .setPositiveButton(R.string.connect) { _, _ ->
-                val url = input.text.toString().trim()
-                if (url.isNotEmpty()) {
-                    prefs().edit().putString(KEY_URL, url).apply()
-                    pageHadError = false
-                    webView.loadUrl(url)
-                } else if (firstRun) {
-                    webView.loadUrl("http://10.0.2.2:8000")
-                }
-            }
-            .setNegativeButton(R.string.cancel) { _, _ ->
-                if (firstRun) webView.loadUrl("http://10.0.2.2:8000")
-            }
-            .show()
-    }
-
-    // ------------------------------------------------------------------
-    // Permissions (Activity Result APIs, requested lazily)
-    // ------------------------------------------------------------------
+    /* ---------------------------------------------------------------- */
+    /* Contract used by ActionExecutor / MediaOps / NativeSpeech         */
+    /* ---------------------------------------------------------------- */
 
     fun requestPermission(permission: String, cb: (Boolean) -> Unit) {
         runOnUiThread {
@@ -316,61 +265,38 @@ class MainActivity : AppCompatActivity() {
                 cb(false) // a request is already in flight
                 return@runOnUiThread
             }
+            if (!canAskAgain(permission)) {
+                cb(false)
+                return@runOnUiThread
+            }
+            prefs.edit().putBoolean(REQ_SHARED + permission, true).apply()
             currentPermission = permission
             pendingPermissionCb = cb
             try {
                 permissionLauncher.launch(permission)
             } catch (e: Exception) {
                 pendingPermissionCb = null
+                currentPermission = null
                 cb(false)
             }
         }
     }
 
-    fun requestPermissions(permissions: Array<String>, cb: (Boolean) -> Unit) {
-        runOnUiThread {
-            val missing = permissions.filter {
-                ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-            }
-            if (missing.isEmpty()) {
-                cb(true)
-                return@runOnUiThread
-            }
-            if (pendingPermissionCb != null) {
-                cb(false)
-                return@runOnUiThread
-            }
-            pendingPermissionCb = cb
-            try {
-                permissionsLauncher.launch(missing.toTypedArray())
-            } catch (e: Exception) {
-                pendingPermissionCb = null
-                cb(false)
-            }
-        }
-    }
-
-    private fun askedKey(permission: String) = "asked:$permission"
-
-    private fun markAsked(permission: String) {
-        if (permission.isNotEmpty()) {
-            prefs().edit().putBoolean(askedKey(permission), true).apply()
-        }
-    }
-
-    /** True if the system would show a permission dialog again. */
     fun canAskAgain(permission: String): Boolean {
-        val askedBefore = prefs().getBoolean(askedKey(permission), false)
-        return if (!askedBefore) true
-        else shouldShowRequestPermissionRationale(permission)
+        val askedBefore = prefs.getBoolean(REQ_SHARED + permission, false)
+        return if (!askedBefore) {
+            true
+        } else {
+            ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
+        }
     }
-
-    // ------------------------------------------------------------------
-    // Confirmation dialog for sensitive actions
-    // ------------------------------------------------------------------
 
     fun confirmAction(title: String, message: String, cb: (Boolean) -> Unit) {
         runOnUiThread {
+            if (isFinishing || isDestroyed) {
+                cb(false)
+                return@runOnUiThread
+            }
             AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
@@ -381,30 +307,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Native launchers used by MediaOps
-    // ------------------------------------------------------------------
-
     fun launchCamera(front: Boolean, uri: Uri) {
         val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
             .putExtra(MediaStore.EXTRA_OUTPUT, uri)
             .putExtra("android.intent.extras.CAMERA_FACING", if (front) 1 else 0)
-            .putExtra("android.intent.extras.CAMERA_FRONT", front) // legacy extra
-            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        if (front) intent.putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 0)
-        cameraLauncher.launch(intent)
+            .putExtra("android.intent.extras.CAMERA_FRONT", front)
+            .addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        try {
+            cameraLauncher.launch(intent)
+        } catch (e: Exception) {
+            toast("No camera app available")
+            mediaOps.onCameraResult(false)
+        }
     }
 
     fun launchVideo(front: Boolean, uri: Uri) {
         val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
             .putExtra(MediaStore.EXTRA_OUTPUT, uri)
             .putExtra("android.intent.extras.CAMERA_FACING", if (front) 1 else 0)
-            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        videoLauncher.launch(intent)
+            .addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        try {
+            videoLauncher.launch(intent)
+        } catch (e: Exception) {
+            toast("No camera app available")
+            mediaOps.onCameraResult(false)
+        }
     }
 
     fun launchPhotoPicker() {
-        val intent = if (Build.VERSION.SDK_INT >= 33) {
+        val intent = if (android.os.Build.VERSION.SDK_INT >= 33) {
             // Official Android Photo Picker — no permission required.
             Intent(MediaStore.ACTION_PICK_IMAGES).apply {
                 putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 4)
@@ -419,15 +356,16 @@ class MainActivity : AppCompatActivity() {
         try {
             photoPickerLauncher.launch(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "No photo picker available", Toast.LENGTH_SHORT).show()
+            toast("No photo picker available")
             mediaOps.onPhotoPicked(emptyList())
         }
     }
 
     fun launchTreePicker() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
         try {
             treeLauncher.launch(intent)
         } catch (e: Exception) {
@@ -447,259 +385,202 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ------------------------------------------------------------------
-    // JS ⇄ native plumbing
-    // ------------------------------------------------------------------
-
-    fun emitResult(requestId: String, json: JSONObject) {
-        runOnUiThread {
-            val payload = JSONObject.quote(json.toString())
-                .replace("\u2028", "\\u2028")
-                .replace("\u2029", "\\u2029")
-            webView.evaluateJavascript(
-                "window.__nativeResult&&window.__nativeResult('$requestId',$payload);",
-                null,
-            )
-        }
-    }
-
+    /** Speech / TTS events → current VoiceFragment listener (main thread). */
     fun emitEvent(obj: JSONObject) {
-        runOnUiThread {
-            val payload = JSONObject.quote(obj.toString())
-                .replace("\u2028", "\\u2028")
-                .replace("\u2029", "\\u2029")
-            webView.evaluateJavascript(
-                "window.__nativeEvent&&window.__nativeEvent($payload);",
-                null,
-            )
+        mainHandler.post {
+            try {
+                onNativeEvent?.invoke(obj)
+            } catch (e: Exception) {
+                Log.w(TAG, "event handler failed: $e")
+            }
         }
     }
 
-    // ------------------------------------------------------------------
-    // Bridge dispatch
-    // ------------------------------------------------------------------
+    /* ---------------------------------------------------------------- */
+    /* Helpers for the native screens                                   */
+    /* ---------------------------------------------------------------- */
 
-    fun dispatch(method: String, args: JSONObject, requestId: String) {
-        when (method) {
-            // ---- AI action engine -------------------------------------
-            "handleCommand" -> {
-                val text = args.optString("text")
-                val action = ActionEngine.parse(text)
-                if (action == null) {
-                    Pending.complete(
-                        requestId,
-                        JSONObject().put("handled", false),
-                    )
-                } else {
-                    executor.execute(action, requestId)
-                }
-            }
-
-            // ---- app / device queries ---------------------------------
-            "listApps" -> executor.execute(
-                ai.personalai.app.engine.DeviceAction.SearchApps(""), requestId,
-            )
-            "searchApps" -> executor.execute(
-                ai.personalai.app.engine.DeviceAction.SearchApps(args.optString("query")),
-                requestId,
-            )
-            "getBattery" -> executor.execute(
-                ai.personalai.app.engine.DeviceAction.BatteryStatus, requestId,
-            )
-            "getNetwork" -> executor.execute(
-                ai.personalai.app.engine.DeviceAction.NetworkStatus, requestId,
-            )
-            "getLocation" -> executor.execute(
-                ai.personalai.app.engine.DeviceAction.GetLocation, requestId,
-            )
-            "readNotifications" -> executor.execute(
-                ai.personalai.app.engine.DeviceAction.ReadNotifications, requestId,
-            )
-            "a11yAction" -> executor.execute(
-                ai.personalai.app.engine.DeviceAction.A11yGlobal(args.optString("action")),
-                requestId,
-            )
-
-            // ---- status / settings ------------------------------------
-            "appInfo" -> Pending.complete(
-                requestId,
-                JSONObject()
-                    .put("version", BuildConfigCompat.VERSION_NAME)
-                    .put("sdk", Build.VERSION.SDK_INT)
-                    .put("package", packageName),
-            )
-            "notificationAccess" -> Pending.complete(
-                requestId,
-                JSONObject().put("enabled", NotificationReader.isEnabled(this)),
-            )
-            "openNotificationAccess" -> {
-                val ok = try {
-                    startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
-                    true
+    /** Parse + run a local Android command. Returns false if not a command. */
+    fun runCommand(text: String, onDone: (JSONObject) -> Unit): Boolean {
+        val action = ActionEngine.parse(text) ?: return false
+        val id = "cmd-${++pendingSeq}"
+        Pending.put(id) { json ->
+            mainHandler.post {
+                try {
+                    onDone(json)
                 } catch (e: Exception) {
-                    false
+                    Log.w(TAG, "command callback failed: $e")
                 }
-                Pending.complete(requestId, JSONObject().put("ok", ok))
             }
-            "openAccessibility" -> {
-                val ok = try {
-                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    true
-                } catch (e: Exception) {
-                    false
-                }
-                Pending.complete(requestId, JSONObject().put("ok", ok))
-            }
-            "a11yStatus" -> Pending.complete(
-                requestId,
-                JSONObject().put("connected", ScreenControlService.instance != null),
-            )
-            "a11yContext" -> Pending.complete(
-                requestId,
-                JSONObject().put("package", ScreenControlService.instance?.currentPackage()),
-            )
-            "openAppSettings" -> {
-                executor.openAppSettingsPage()
-                Pending.complete(requestId, JSONObject().put("ok", true))
-            }
-            "serverSettings" -> {
-                Pending.complete(requestId, JSONObject().put("ok", true))
-                showServerDialog(firstRun = false)
-            }
+        }
+        try {
+            executor.execute(action, id)
+        } catch (e: Exception) {
+            Pending.fail(id, e.message ?: "Action failed")
+        }
+        return true
+    }
 
-            // ---- voice ------------------------------------------------
-            "voiceSupport" -> Pending.complete(requestId, speech.support())
-            "startVoice" -> {
-                speech.start(
-                    args.optString("lang", "en-IN"),
-                    args.optBoolean("wake", false),
-                )
-                Pending.complete(requestId, JSONObject().put("ok", true))
+    fun takePhoto(cb: (String?) -> Unit) {
+        requestPermission(Manifest.permission.CAMERA) { granted ->
+            if (!granted) {
+                cb(null)
+                return@requestPermission
             }
-            "stopVoice" -> {
-                speech.stop()
-                Pending.complete(requestId, JSONObject().put("ok", true))
-            }
-            "speak" -> tts.speak(
-                args.optString("text"),
-                args.optString("lang", "en-IN"),
-                requestId,
-            )
-            "stopSpeak" -> {
-                tts.stop()
-                Pending.complete(requestId, JSONObject().put("ok", true))
-            }
-
-            // ---- media ------------------------------------------------
-            "pickPhotos" -> mediaOps.pickPhotos { uris ->
-                val images = JSONArray(mediaOps.dataUrlsFrom(uris, args.optInt("max", 4)))
-                val json = JSONObject().put("images", images)
-                if (images.length() == 0) json.put("message", "No photos selected.")
-                Pending.complete(requestId, json)
-            }
-            "takePhoto" -> requestPermission(Manifest.permission.CAMERA) { granted ->
-                if (!granted) {
-                    val json = JSONObject()
-                        .put("ok", false)
-                        .put("message", "Camera permission denied.")
-                    if (!canAskAgain(Manifest.permission.CAMERA)) {
-                        json.put("needsSettings", "app")
+            mediaOps.takePhoto(front = false) { ok, dataUrl, message ->
+                if (!ok || dataUrl == null) {
+                    if (!message.contains("cancelled", ignoreCase = true)) {
+                        toast(message)
                     }
-                    Pending.complete(requestId, json)
+                    cb(null)
                 } else {
-                    mediaOps.takePhoto(args.optBoolean("front", false)) { ok, dataUrl, message ->
-                        val json = JSONObject().put("ok", ok).put("message", message)
-                        if (ok && dataUrl != null) {
-                            json.put("images", JSONArray(listOf(dataUrl)))
-                        }
-                        Pending.complete(requestId, json)
-                    }
+                    cb(dataUrl)
                 }
             }
-            "searchMedia" -> {
-                val perm = if (Build.VERSION.SDK_INT >= 33) {
-                    Manifest.permission.READ_MEDIA_IMAGES
-                } else {
-                    Manifest.permission.READ_EXTERNAL_STORAGE
-                }
-                requestPermission(perm) { granted ->
-                    if (!granted) {
-                        val json = JSONObject()
-                            .put("ok", false)
-                            .put("message", "Photos permission denied.")
-                        if (!canAskAgain(perm)) json.put("needsSettings", "app")
-                        Pending.complete(requestId, json)
-                    } else {
-                        val results = JSONArray(mediaOps.searchMedia(args.optString("query")))
-                        Pending.complete(
-                            requestId,
-                            JSONObject().put("ok", true).put("results", results),
-                        )
-                    }
-                }
-            }
-            "mediaToChat" -> {
-                val dataUrl = mediaOps.mediaToChat(args.optString("uri"))
-                if (dataUrl == null) {
-                    Pending.fail(requestId, "couldn't read image")
-                } else {
-                    Pending.complete(requestId, JSONObject().put("dataUrl", dataUrl))
-                }
-            }
-            "openInGallery" -> {
-                val ok = mediaOps.openInGallery(args.optString("uri"))
-                Pending.complete(
-                    requestId,
-                    JSONObject().put("ok", ok)
-                        .put("message", if (ok) "" else "Couldn't open that image."),
-                )
-            }
-            "shareDataUrl" -> executor.shareDataUrl(args.optString("dataUrl"), requestId)
-            "shareUri" -> executor.shareUri(args.optString("uri"), requestId)
-            "shareText" -> executor.shareText(args.optString("text"), requestId)
-
-            // ---- Storage Access Framework -----------------------------
-            "pickFolder" -> mediaOps.pickFolder { uri ->
-                Pending.complete(
-                    requestId,
-                    JSONObject().put("uri", uri?.toString() ?: ""),
-                )
-            }
-            "listFolder" -> {
-                val entries = JSONArray(mediaOps.listFolder(args.optString("uri")))
-                Pending.complete(requestId, JSONObject().put("entries", entries))
-            }
-            "pickDocument" -> mediaOps.pickDocument { uri ->
-                if (uri == null) {
-                    Pending.complete(requestId, JSONObject().put("ok", false))
-                } else {
-                    val info = mediaOps.readFile(uri.toString())
-                    val json = (info ?: JSONObject()).put("ok", info != null)
-                    Pending.complete(requestId, json)
-                }
-            }
-            "readFile" -> {
-                val info = mediaOps.readFile(args.optString("uri"))
-                if (info == null) Pending.fail(requestId, "couldn't read file")
-                else Pending.complete(requestId, info)
-            }
-
-            // ---- misc -------------------------------------------------
-            "toast" -> {
-                Toast.makeText(this, args.optString("text"), Toast.LENGTH_SHORT).show()
-                Pending.complete(requestId, JSONObject().put("ok", true))
-            }
-
-            else -> Pending.fail(requestId, "Unknown method: $method")
         }
     }
 
-    companion object {
-        private const val KEY_URL = "server_url"
+    fun pickImages(cb: (List<String>) -> Unit) {
+        mediaOps.pickPhotos { uris ->
+            if (uris.isEmpty()) {
+                cb(emptyList())
+            } else {
+                thread {
+                    val urls = mediaOps.dataUrlsFrom(uris, max = 4)
+                    mainHandler.post { cb(urls) }
+                }
+            }
+        }
     }
-}
 
-/** versionName without needing a generated BuildConfig (disabled by default). */
-private object BuildConfigCompat {
-    const val VERSION_NAME = "1.1.0"
+    fun shareDataUrl(dataUrl: String) {
+        val id = "share-${++pendingSeq}"
+        // Drain the completion so Pending never leaks; the executor shows
+        // its own confirmation dialog before sharing.
+        Pending.put(id) { json ->
+            if (!json.optBoolean("ok")) {
+                mainHandler.post {
+                    val msg = json.optString("message", "")
+                    if (!msg.contains("Cancel", ignoreCase = true)) toast(msg)
+                }
+            }
+        }
+        executor.shareDataUrl(dataUrl, id)
+    }
+
+    fun shareUri(uriString: String) {
+        val id = "share-${++pendingSeq}"
+        Pending.put(id) { json ->
+            if (!json.optBoolean("ok")) {
+                mainHandler.post {
+                    val msg = json.optString("message", "")
+                    if (!msg.contains("Cancel", ignoreCase = true)) toast(msg)
+                }
+            }
+        }
+        executor.shareUri(uriString, id)
+    }
+
+    fun openUri(uriString: String) {
+        if (!mediaOps.openInGallery(uriString)) {
+            toast("No app can open this file")
+        }
+    }
+
+    fun offerSettings(kind: String) {
+        val intent = when (kind) {
+            "notifications" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.fromParts("package", packageName, null))
+        }
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            toast("Settings screen not available")
+        }
+    }
+
+    fun showServerDialog(reason: String?) {
+        if (serverDialogShowing || isFinishing || isDestroyed) return
+        serverDialogShowing = true
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_URI
+            setText(prefs.getString("server", Api.baseUrl))
+            setSelection(text.length)
+            hint = "http://192.168.1.5:8000"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("OpenJarvis server")
+            .setMessage(reason ?: "Enter the server URL used for AI answers.")
+            .setView(input)
+            .setPositiveButton("Connect") { _, _ ->
+                serverDialogShowing = false
+                val url = input.text.toString().trim().trimEnd('/')
+                if (url.startsWith("http")) {
+                    prefs.edit().putString("server", url).apply()
+                    Api.baseUrl = url
+                    toast("Server: $url")
+                } else {
+                    toast("Enter a full URL, e.g. http://192.168.1.5:8000")
+                }
+            }
+            .setNegativeButton("Later") { _, _ ->
+                serverDialogShowing = false
+            }
+            .setOnDismissListener { serverDialogShowing = false }
+            .show()
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Chat persistence                                                  */
+    /* ---------------------------------------------------------------- */
+
+    fun saveChat(chat: ChatFragment) {
+        val arr = JSONArray()
+        for (m in chat.snapshotMessages()) {
+            val o = JSONObject().put("role", m.role).put("text", m.text)
+            if (m.images.isNotEmpty()) {
+                val imgs = JSONArray()
+                for (img in m.images) {
+                    // Keep prefs small: only short data-URLs survive restarts.
+                    if (img.dataUrl.length <= MAX_SAVED_IMAGE) {
+                        imgs.put(img.dataUrl)
+                    }
+                }
+                o.put("images", imgs)
+            }
+            arr.put(o)
+        }
+        prefs.edit()
+            .putString("session", sessionId)
+            .putString("messages", arr.toString())
+            .apply()
+    }
+
+    fun loadChatInto(chat: ChatFragment, adapter: MessagesAdapter) {
+        chat.sessionId = sessionId
+        val arr = try {
+            JSONArray(prefs.getString("messages", "[]") ?: "[]")
+        } catch (e: Exception) {
+            JSONArray()
+        }
+        for (i in 0 until arr.length()) {
+            try {
+                adapter.add(MessagesAdapter.fromJson(arr.getJSONObject(i)))
+            } catch (e: Exception) {
+                Log.w(TAG, "bad saved message: $e")
+            }
+        }
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Misc                                                              */
+    /* ---------------------------------------------------------------- */
+
+    fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
 }

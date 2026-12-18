@@ -8,4 +8,39 @@
     <string name="server_url_hint">http://10.0.2.2:8000 (emulator) · http://YOUR-PC-IP:8000 (Wi‑Fi)</string>
     <string name="a11y_service_label">Personal AI screen control</string>
     <string name="a11y_service_description">Optional: lets Personal AI perform home/back/recents actions and read the current app name when you ask it to. Enable only if you want voice control of navigation — you can turn it off at any time.</string>
+
+    <!-- Tabs -->
+    <string name="tab_chat">Chat</string>
+    <string name="tab_voice">Voice</string>
+    <string name="tab_memory">Memory</string>
+    <string name="tab_skills">Skills</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Chat -->
+    <string name="chat_input_hint">Message Personal AI…</string>
+    <string name="send">➤</string>
+    <string name="attach">📎</string>
+    <string name="menu_chats">Chats</string>
+    <string name="menu_new_chat">New chat</string>
+    <string name="welcome_title">Your own AI, on your own device</string>
+    <string name="welcome_body">Built on OpenJarvis — conversations, memory and skills stay local.</string>
+
+    <!-- Voice -->
+    <string name="voice_idle">Нажмите микрофон</string>
+    <string name="voice_listening">Распознаю…</string>
+    <string name="voice_thinking">Думаю…</string>
+    <string name="voice_speaking">Говорю…</string>
+    <string name="voice_paused">Пауза</string>
+    <string name="voice_ended">Завершено</string>
+
+    <!-- Memory / Skills -->
+    <string name="memory_add_hint">Add a fact — e.g. “I'm learning Rust”</string>
+    <string name="no_memories">No memories yet — add one, or tell the chat “remember that …”</string>
+    <string name="no_skills">No skills found</string>
+
+    <!-- Settings -->
+    <string name="save_settings">Save settings</string>
+    <string name="test_connection">Test connection</string>
+    <string name="server_url_field">Server URL (this device)</string>
+    <string name="app_version">App version</string>
 </resources>
