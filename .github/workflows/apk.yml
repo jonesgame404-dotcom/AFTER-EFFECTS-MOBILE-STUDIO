@@ -88,20 +88,30 @@ jobs:
           fi
 
       - name: Sign APK
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore release.jks \
-            -storepass android -keypass android \
-            -alias ai -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Personal AI, OU=Local First"
+          # Prefer the stable signing key (same signature across releases so
+          # updates install in place); fall back to a throwaway key.
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > release.p12
+            KS_ARGS=(--ks release.p12 --ks-pass pass:android --key-pass pass:android)
+            echo "Using stable release keystore (PKCS12)"
+          else
+            keytool -genkeypair -v \
+              -keystore release.jks \
+              -storepass android -keypass android \
+              -alias ai -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Personal AI, OU=Local First"
+            KS_ARGS=(--ks release.jks --ks-pass pass:android --key-pass pass:android)
+            echo "WARNING: stable keystore secret missing — using throwaway key"
+          fi
           BT="$ANDROID_HOME/build-tools/34.0.0"
           SRC=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
           echo "Building from: $SRC"
           "$BT/zipalign" -f 4 "$SRC" aligned.apk
           "$BT/apksigner" sign \
-            --ks release.jks \
-            --ks-pass pass:android \
-            --key-pass pass:android \
+            "${KS_ARGS[@]}" \
             --out PersonalAI-v${APP_VERSION}.apk \
             aligned.apk
           "$BT/apksigner" verify --print-certs PersonalAI-v${APP_VERSION}.apk | head -5
