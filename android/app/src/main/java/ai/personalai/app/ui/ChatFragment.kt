@@ -14,12 +14,14 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import ai.personalai.app.MainActivity
+import ai.personalai.app.R
 import ai.personalai.app.databinding.FragmentChatBinding
 import ai.personalai.app.databinding.DialogGalleryBinding
 import ai.personalai.app.net.Api
 import ai.personalai.app.net.ApiError
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
 /**
@@ -200,56 +202,47 @@ class ChatFragment : Fragment() {
         val dataUrls = images.mapNotNull { it.dataUrl.ifBlank { null } }
         val a = adapter ?: return
 
-        a.add(Msg("ai", "…"))
+        a.add(Msg("ai", "\u2026"))
         scrollToBottom(force = true)
 
         var acc = ""
-        var sawMeta = false
-        Api.chat(
-            message = text,
-            sessionId = sessionId,
-            tz = Api.timezone,
-            images = dataUrls,
-            onMeta = { d ->
-                sawMeta = true
-                sessionId = d.optString("session_id", sessionId)
-                host.sessionId = sessionId
-                if (d.optBoolean("done", false)) {
-                    val doneMsg = d.optString("message", "✓ Done")
-                    if (acc.isBlank()) {
-                        a.updateLast(doneMsg)
-                    } else {
-                        a.add(Msg("ai", doneMsg))
-                    }
-                    scrollToBottom(force = true)
-                }
-                host.saveChat(this)
-            },
-            onToken = { t ->
-                acc += t
-                a.updateLast(acc)
-                scrollToBottom()
-            },
-            onDone = { e ->
-                if (!sawMeta) {
-                    when {
-                        e != null && acc.isBlank() ->
-                            a.updateLast("⚠️ ${e.message}")
-                        e != null ->
-                            a.updateLast(acc + "\n\n⚠️ ${e.message}")
-                        acc.isBlank() ->
-                            a.updateLast("(no response)")
-                    }
-                    scrollToBottom(force = true)
-                }
-                if (e == null) host.saveChat(this)
-            },
-        )
+        thread {
+            runBlocking {
+                Api.chat(
+                    message = text,
+                    sessionId = sessionId,
+                    timezone = Api.timezone,
+                    images = dataUrls,
+                    onMeta = { d ->
+                        sessionId = d.optString("session_id", sessionId)
+                        host.sessionId = sessionId
+                        host.saveChat(this@ChatFragment)
+                    },
+                    onToken = { t ->
+                        acc += t
+                        a.updateLast(acc)
+                        scrollToBottom()
+                    },
+                    onDone = { payload ->
+                        val err = payload.optString("error")
+                        val doneMsg = payload.optString("message")
+                        when {
+                            err.isNotBlank() && acc.isBlank() ->
+                                a.updateLast("\u26a0\ufe0f $err")
+                            err.isNotBlank() ->
+                                a.updateLast(acc + "\n\n\u26a0\ufe0f $err")
+                            acc.isBlank() && doneMsg.isNotBlank() ->
+                                a.updateLast(doneMsg)
+                            acc.isBlank() ->
+                                a.updateLast("(no response)")
+                        }
+                        scrollToBottom(force = true)
+                        host.saveChat(this@ChatFragment)
+                    },
+                )
+            }
+        }
     }
-
-    /* ---------------------------------------------------------------- */
-    /* Images                                                            */
-    /* ---------------------------------------------------------------- */
 
     private fun addPendingImage(dataUrl: String) {
         if (pendingImages.size >= 4) {
@@ -259,12 +252,14 @@ class ChatFragment : Fragment() {
         val bmp = MediaItem.decodeDataUrl(dataUrl, 400)
         pendingImages.add(Img(dataUrl, bmp))
         addThumb(b.pendingStrip, bmp)
+        b.attachStrip.visibility = View.VISIBLE
         b.btnAttach.isEnabled = pendingImages.size < 4
     }
 
     private fun clearPendingImages() {
         pendingImages.clear()
         b.pendingStrip.removeAllViews()
+        b.attachStrip.visibility = View.GONE
         b.btnAttach.isEnabled = true
     }
 
@@ -275,7 +270,8 @@ class ChatFragment : Fragment() {
         lp.marginEnd = (6 * dp).toInt()
         iv.layoutParams = lp
         iv.scaleType = ImageView.ScaleType.CENTER_CROP
-        iv.background = getDrawableCompat(R.drawable.bg_bubble_user)
+        iv.background = androidx.core.content.ContextCompat.getDrawable(
+                    requireContext(), R.drawable.bg_bubble_user)
         bmp?.let { iv.setImageBitmap(it) }
         parent.addView(iv)
     }
@@ -297,7 +293,7 @@ class ChatFragment : Fragment() {
     private fun showHistory() {
         thread {
             try {
-                val o = Api.getObj("/chat/history")
+                val o = runBlocking { Api.getObj("/chat/history") }
                 val arr = o.optJSONArray("sessions") ?: JSONArray()
                 val rows = mutableListOf<Pair<String, String>>()
                 for (i in 0 until arr.length()) {
@@ -335,7 +331,7 @@ class ChatFragment : Fragment() {
         host()?.sessionId = sid
         thread {
             try {
-                val o = Api.getObj("/chat/messages/$sid")
+                val o = runBlocking { Api.getObj("/chat/messages/$sid") }
                 val arr = o.optJSONArray("messages") ?: JSONArray()
                 activity?.runOnUiThread {
                     val a = adapter ?: return@runOnUiThread
@@ -391,10 +387,14 @@ class ChatFragment : Fragment() {
             results.visibility = View.GONE
             thread {
                 try {
-                    val params = mutableMapOf<String, String>()
-                    if (q.isNotEmpty()) params["q"] = q
-                    if (dateParam.isNotEmpty()) params["date"] = dateParam
-                    val o = Api.getObj("/api/gallery", params)
+                    val query = buildString {
+                        if (q.isNotEmpty()) append("?q=" + java.net.URLEncoder.encode(q, "UTF-8"))
+                        if (dateParam.isNotEmpty()) {
+                            append(if (isEmpty()) "?" else "&")
+                            append("date=" + java.net.URLEncoder.encode(dateParam, "UTF-8"))
+                        }
+                    }
+                    val o = runBlocking { Api.getObj("/api/gallery$query") }
                     val arr = o.optJSONArray("results") ?: JSONArray()
                     val items = (0 until arr.length()).map {
                         MediaItem.fromJson(arr.getJSONObject(it))

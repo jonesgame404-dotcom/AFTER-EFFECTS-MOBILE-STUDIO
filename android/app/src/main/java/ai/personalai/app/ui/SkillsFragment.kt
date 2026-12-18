@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import ai.personalai.app.databinding.FragmentSkillsBinding
 import ai.personalai.app.net.Api
 import org.json.JSONArray
+import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
 /**
@@ -49,7 +50,7 @@ class SkillsFragment : Fragment() {
         b.empty.visibility = View.GONE
         thread {
             try {
-                val o = Api.getObj("/api/capabilities")
+                val o = runBlocking { Api.getObj("/api/capabilities") }
                 val arr: JSONArray = when {
                     o.has("capabilities") -> o.optJSONArray("capabilities")
                         ?: JSONArray()

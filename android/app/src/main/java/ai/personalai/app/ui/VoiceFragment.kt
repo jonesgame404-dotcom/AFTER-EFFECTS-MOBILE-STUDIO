@@ -20,6 +20,7 @@ import ai.personalai.app.net.Api
 import ai.personalai.app.util.Pending
 import org.json.JSONObject
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
 /**
@@ -280,37 +281,30 @@ class VoiceFragment : Fragment() {
 
         // Otherwise ask the server (shares the chat session).
         thread {
-            try {
+            runBlocking {
                 var answer = ""
                 Api.chat(
                     message = text,
                     sessionId = sessionId,
-                    tz = Api.timezone,
+                    timezone = Api.timezone,
                     images = emptyList(),
                     onMeta = { d ->
                         sessionId = d.optString("session_id", sessionId)
-                        activity?.runOnUiThread {
-                            if (d.optBoolean("done", false) && answer.isBlank()) {
-                                val doneMsg = d.optString("message", "")
-                                if (doneMsg.isNotBlank()) answer = doneMsg
-                            }
-                        }
                     },
                     onToken = { t -> answer += t },
-                    onDone = { e ->
-                        activity?.runOnUiThread {
-                            if (e != null && answer.isBlank()) {
-                                answer = "⚠️ ${e.message}"
-                            }
-                            if (answer.isNotBlank()) finishAnswer(answer)
-                            else standbyAndListen()
+                    onDone = { payload ->
+                        val err = payload.optString("error")
+                        val msg = payload.optString("message")
+                        val reply = when {
+                            err.isNotBlank() -> "\u26a0\ufe0f $err"
+                            answer.isNotBlank() -> answer
+                            msg.isNotBlank() -> msg
+                            else -> ""
                         }
+                        if (reply.isNotBlank()) finishAnswer(reply)
+                        else standbyAndListen()
                     },
                 )
-            } catch (e: Exception) {
-                activity?.runOnUiThread {
-                    finishAnswer("⚠️ ${e.message}")
-                }
             }
         }
     }

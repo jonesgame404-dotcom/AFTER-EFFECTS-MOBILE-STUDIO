@@ -8,22 +8,36 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
+import java.util.TimeZone
 
 class ApiError(message: String) : Exception(message)
 
 /**
  * Minimal HTTP + SSE client for the Personal AI server.
- * Plain HttpURLConnection — no extra dependencies; blocking calls are meant
- * to run on Dispatchers.IO; callbacks are posted to the main thread.
+ * Plain HttpURLConnection — no extra dependencies. All functions are
+ * suspend (run them inside runBlocking on a worker thread); callbacks are
+ * posted to the main thread.
  */
 object Api {
 
     @Volatile
     var baseUrl: String = "http://10.0.2.2:8000"
 
+    /** IANA timezone id sent with every chat request. */
+    val timezone: String = TimeZone.getDefault().id
+
+    /** Invoked (main thread) whenever a request fails at the transport/HTTP layer. */
+    @Volatile
+    var ErrorHandler: ((String) -> Unit)? = null
+
     private val main = Handler(Looper.getMainLooper())
 
     private fun url(path: String) = baseUrl.trimEnd('/') + path
+
+    private fun notifyError(message: String) {
+        main.post { ErrorHandler?.invoke(message) }
+    }
 
     private fun open(method: String, path: String, body: JSONObject?): HttpURLConnection {
         val conn = (URL(url(path))).openConnection() as HttpURLConnection
@@ -53,40 +67,56 @@ object Api {
         }
     }
 
-    suspend fun getObj(path: String): JSONObject = withContext(Dispatchers.IO) {
-        val conn = open("GET", path, null)
+    private fun request(method: String, path: String, body: JSONObject?): JSONObject {
+        val conn = open(method, path, body)
         try {
-            if (conn.responseCode !in 200..299) throw ApiError(readError(conn))
-            JSONObject(conn.inputStream.bufferedReader().readText())
+            if (conn.responseCode !in 200..299) {
+                val msg = readError(conn)
+                notifyError(msg)
+                throw ApiError(msg)
+            }
+            return JSONObject(conn.inputStream.bufferedReader().readText())
+        } catch (e: ApiError) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.message ?: "network error"
+            notifyError(msg)
+            throw ApiError(msg)
         } finally {
             conn.disconnect()
         }
     }
 
-    suspend fun getArr(path: String): JSONArray = withContext(Dispatchers.IO) {
-        val conn = open("GET", path, null)
-        try {
-            if (conn.responseCode !in 200..299) throw ApiError(readError(conn))
-            JSONArray(conn.inputStream.bufferedReader().readText())
-        } finally {
-            conn.disconnect()
-        }
-    }
+    suspend fun getObj(path: String): JSONObject =
+        withContext(Dispatchers.IO) { request("GET", path, null) }
 
-    suspend fun send(method: String, path: String, body: JSONObject?): JSONObject =
+    suspend fun getArr(path: String): JSONArray =
         withContext(Dispatchers.IO) {
-            val conn = open(method, path, body)
+            val conn = open("GET", path, null)
             try {
-                if (conn.responseCode !in 200..299) throw ApiError(readError(conn))
-                JSONObject(conn.inputStream.bufferedReader().readText())
+                if (conn.responseCode !in 200..299) {
+                    val msg = readError(conn)
+                    notifyError(msg)
+                    throw ApiError(msg)
+                }
+                JSONArray(conn.inputStream.bufferedReader().readText())
             } finally {
                 conn.disconnect()
             }
         }
 
+    suspend fun post(path: String, body: JSONObject): JSONObject =
+        withContext(Dispatchers.IO) { request("POST", path, body) }
+
+    suspend fun delete(path: String, body: JSONObject): JSONObject =
+        withContext(Dispatchers.IO) { request("DELETE", path, body) }
+
     /**
-     * POST /api/chat and consume the SSE stream. Returns the full reply;
-     * callbacks fire on the main thread as tokens arrive.
+     * POST /api/chat and consume the SSE stream.
+     *
+     * [onMeta] / [onToken] / [onDone] all fire on the main thread and
+     * [onDone] fires exactly once — with `error` on failure, or `message`
+     * when the stream completes without tokens.
      */
     suspend fun chat(
         message: String,
@@ -96,21 +126,36 @@ object Api {
         onMeta: (JSONObject) -> Unit,
         onToken: (String) -> Unit,
         onDone: (JSONObject) -> Unit,
-    ): String = withContext(Dispatchers.IO) {
-        val body = JSONObject()
-            .put("message", message)
-            .put("timezone", timezone)
-            .put("images", JSONArray(images))
-        if (sessionId != null) body.put("session_id", sessionId)
+    ): Unit = withContext(Dispatchers.IO) {
+        var donePosted = false
+        fun done(payload: JSONObject) {
+            if (!donePosted) {
+                donePosted = true
+                main.post { onDone(payload) }
+            }
+        }
 
-        val conn = open("POST", "/api/chat", body)
-        val reply = StringBuilder()
+        var conn: HttpURLConnection? = null
         try {
-            if (conn.responseCode !in 200..299) throw ApiError(readError(conn))
+            val body = JSONObject()
+                .put("message", message)
+                .put("timezone", timezone)
+                .put("images", JSONArray(images))
+            if (sessionId != null) body.put("session_id", sessionId)
+
+            conn = open("POST", "/api/chat", body)
+            if (conn.responseCode !in 200..299) {
+                val msg = readError(conn)
+                notifyError(msg)
+                done(JSONObject().put("error", msg))
+                return@withContext
+            }
+
+            val reply = StringBuilder()
+            var streamError: String? = null
             conn.inputStream.bufferedReader().use { reader ->
                 var event = "message"
                 val data = StringBuilder()
-                var streamError: String? = null
                 while (true) {
                     val line = reader.readLine() ?: break
                     when {
@@ -135,7 +180,7 @@ object Api {
                                         }
                                         "error" -> streamError =
                                             payload.optString("message", "stream error")
-                                        "done" -> main.post { onDone(payload) }
+                                        "done" -> done(payload)
                                     }
                                 }
                             }
@@ -144,11 +189,26 @@ object Api {
                         }
                     }
                 }
-                if (streamError != null) throw ApiError(streamError!!)
             }
-            reply.toString()
+
+            if (streamError != null) {
+                done(JSONObject().put("error", streamError))
+            } else if (!donePosted) {
+                done(
+                    JSONObject()
+                        .put("ok", true)
+                        .put("message", reply.toString().ifBlank { "" }),
+                )
+            }
+        } catch (e: Exception) {
+            val msg = e.message ?: "network error"
+            if (e !is ApiError) notifyError(msg)
+            done(JSONObject().put("error", msg))
         } finally {
-            conn.disconnect()
+            try {
+                conn?.disconnect()
+            } catch (ignored: Exception) {
+            }
         }
     }
 }

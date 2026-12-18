@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.1.0"
+  APP_VERSION: "1.2.0"
 
 jobs:
   build:
@@ -134,9 +134,14 @@ jobs:
             gh release create "$TAG" "$APK" \
               --title "Personal AI v${APP_VERSION} (Android)" \
               --notes "$(cat <<'EOF'
-          ## Personal AI — full Android assistant (v1.1.0)
+          ## Personal AI — full Android assistant (v1.2.0)
 
-          Native Kotlin app around the OpenJarvis-based Personal AI web app:
+          **Now a fully native Kotlin UI — no WebView.** Material dark
+          design with bottom navigation: Chat (streaming answers, Markdown,
+          image attach), Voice (continuous STT/TTS loop), Memory, Skills and
+          Settings screens, all talking to your OpenJarvis server.
+
+          Native device layer (unchanged, real integrations):
 
           - **App launcher** — "open WhatsApp / YouTube / camera / settings" via
             PackageManager + Intents, with clear "not installed" errors

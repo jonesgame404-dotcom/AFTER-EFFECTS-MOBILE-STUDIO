@@ -6,17 +6,17 @@
     android:orientation="vertical"
     android:background="@color/bg">
 
-    <androidx.fragment.app.FragmentContainerView
-        android:id="@+id/fragment_container"
+    <FrameLayout
+        android:id="@+id/container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottom_nav"
-        style="@style/BottomNav"
+        android:id="@+id/nav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:menu="@menu/menu_bottom"
-        app:labelVisibilityMode="labeled" />
+        style="@style/BottomNav"
+        app:menu="@menu/menu_bottom" />
+
 </LinearLayout>

@@ -19,6 +19,7 @@ import ai.personalai.app.MainActivity
 import ai.personalai.app.databinding.FragmentSettingsBinding
 import ai.personalai.app.net.Api
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
 /**
@@ -69,7 +70,7 @@ class SettingsFragment : Fragment() {
             toast("Server set to $url")
             thread {
                 val ok = try {
-                    Api.getObj("/api/status").has("time")
+                    runBlocking { Api.getObj("/api/status") }.has("time")
                 } catch (e: Exception) {
                     false
                 }
@@ -84,10 +85,6 @@ class SettingsFragment : Fragment() {
         b.toggleVoice.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("voice_mode", checked).apply()
         }
-
-        // Notification access — only offered, never forced (read-time opt-in).
-        b.rowNotif.visibility = View.GONE
-        b.rowNotifDesc.visibility = View.GONE
 
         b.btnMicPermission.setOnClickListener {
             permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
@@ -153,7 +150,6 @@ class SettingsFragment : Fragment() {
         } catch (e: Exception) {
             false
         }
-        b.rowNotifDesc.visibility = if (listenerOn) View.GONE else View.GONE
         b.badgeNotif.text = if (listenerOn) "ON" else "OFF"
         b.btnNotifPermission.text =
             if (listenerOn) "✓ Notification access granted"

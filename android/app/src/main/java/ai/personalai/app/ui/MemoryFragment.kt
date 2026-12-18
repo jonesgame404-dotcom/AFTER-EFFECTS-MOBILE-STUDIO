@@ -12,6 +12,7 @@ import ai.personalai.app.databinding.FragmentMemoryBinding
 import ai.personalai.app.net.Api
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
 /**
@@ -52,10 +53,12 @@ class MemoryFragment : Fragment() {
             }
             thread {
                 try {
-                    Api.post(
-                        "/memory",
-                        JSONObject().put("key", key).put("value", value),
-                    )
+                    runBlocking {
+                        Api.post(
+                            "/memory",
+                            JSONObject().put("key", key).put("value", value),
+                        )
+                    }
                     activity?.runOnUiThread {
                         b.key.setText("")
                         b.value.setText("")
@@ -78,7 +81,7 @@ class MemoryFragment : Fragment() {
     private fun load() {
         thread {
             try {
-                val o = Api.getObj("/memory")
+                val o = runBlocking { Api.getObj("/memory") }
                 val obj = o.optJSONObject("memory") ?: JSONObject()
                 val keys = obj.keys().asSequence().toList().sorted()
                 val items = keys.map { k ->
@@ -101,7 +104,9 @@ class MemoryFragment : Fragment() {
     private fun deleteItem(item: MemoryItem) {
         thread {
             try {
-                Api.delete("/memory", JSONObject().put("key", item.text))
+                runBlocking {
+                    Api.delete("/memory", JSONObject().put("key", item.text))
+                }
                 activity?.runOnUiThread { load() }
             } catch (e: Exception) {
                 activity?.runOnUiThread { toast("Delete failed: ${e.message}") }

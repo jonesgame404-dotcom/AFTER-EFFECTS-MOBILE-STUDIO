@@ -3,34 +3,79 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="16dp"
+    android:background="@color/surface">
 
     <EditText
         android:id="@+id/query"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Search by name or date (IMG_, 2024, holiday…)"
+        android:hint="Search filename or text…"
+        android:inputType="text"
         android:textColor="@color/text"
         android:textColorHint="@color/muted"
-        android:background="@drawable/bg_bubble_user"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
-        android:inputType="text"
-        android:imeOptions="actionSearch" />
+        android:background="@drawable/bg_bubble_ai"
+        android:padding="12dp" />
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/results"
+    <EditText
+        android:id="@+id/date"
         android:layout_width="match_parent"
-        android:layout_height="340dp"
-        android:layout_marginTop="10dp" />
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="yyyy-MM-dd"
+        android:inputType="date"
+        android:textColor="@color/text"
+        android:textColorHint="@color/muted"
+        android:background="@drawable/bg_bubble_ai"
+        android:padding="12dp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="10dp">
+
+        <Button
+            android:id="@+id/btnSearch"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Search"
+            android:backgroundTint="@color/accent" />
+
+        <Button
+            android:id="@+id/btnClear"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Clear"
+            android:textColor="@color/muted" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/progress"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginTop="14dp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/empty"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
         android:gravity="center"
-        android:padding="24dp"
-        android:text="No matches"
+        android:text="No results"
         android:textColor="@color/muted"
         android:visibility="gone" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/results"
+        android:layout_width="match_parent"
+        android:layout_height="320dp"
+        android:layout_marginTop="10dp"
+        android:visibility="gone" />
+
 </LinearLayout>
