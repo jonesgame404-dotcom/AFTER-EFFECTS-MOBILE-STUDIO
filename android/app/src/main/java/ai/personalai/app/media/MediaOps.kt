@@ -193,14 +193,17 @@ class MediaOps(private val activity: MainActivity) {
         }
     }
 
-    private fun displayName(uri: Uri?): String? = try {
-        activity.contentResolver.query(
-            uri ?: return null,
-            arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
-            null, null, null,
-        )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-    } catch (e: Exception) {
-        null
+    private fun displayName(uri: Uri?): String? {
+        if (uri == null) return null
+        return try {
+            activity.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                null, null, null,
+            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     // ------------------------------------------------------------------

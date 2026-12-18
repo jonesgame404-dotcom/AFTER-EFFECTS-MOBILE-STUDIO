@@ -67,7 +67,8 @@ class NativeTts(private val activity: MainActivity) : TextToSpeech.OnInitListene
             tts?.language = Locale.ENGLISH
         }
         val spoken = text.take(3500) // TTS limits; keeps very long replies sane
-        val params = Bundle().putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        val params = Bundle()
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         val queued = tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, requestId)
         if (queued != TextToSpeech.SUCCESS) {
             pendingId = null

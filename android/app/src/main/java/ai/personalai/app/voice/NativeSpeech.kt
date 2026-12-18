@@ -128,6 +128,7 @@ class NativeSpeech(private val activity: MainActivity) : RecognitionListener {
     override fun onBeginningOfSpeech() {}
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
+    override fun onRmsChanged(rmsdB: Float) {}
 
     override fun onPartialResults(partialResults: Bundle?) {
         val text = partialResults

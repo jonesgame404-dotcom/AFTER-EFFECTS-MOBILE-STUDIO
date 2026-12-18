@@ -1,7 +1,6 @@
 package ai.personalai.app.engine
 
 import android.Manifest
-import android.app.AlarmClock
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -44,7 +44,7 @@ class ActionExecutor(private val activity: MainActivity) {
                 is DeviceAction.Dial -> dial(action.number, action.contactName, requestId)
                 is DeviceAction.OpenContacts -> openContacts(requestId)
                 is DeviceAction.TakePhoto -> takePhoto(action.front, requestId)
-                is DeviceAction.TakeVideo -> takeVideo(requestId)
+                is DeviceAction.TakeVideo -> takeVideo(false, requestId)
                 is DeviceAction.PickPhotos -> pickPhotos(requestId)
                 is DeviceAction.SearchPhotos -> searchPhotos(action.query, requestId)
                 is DeviceAction.SetAlarm -> setAlarm(action, requestId)
@@ -260,7 +260,7 @@ class ActionExecutor(private val activity: MainActivity) {
         "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
         "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
         "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
-        "location" -> Intent(Settings.ACTION_LOCATION_SETTINGS)
+        "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
         "apps" -> Intent(Settings.ACTION_APPLICATION_SETTINGS)
         else -> Intent(Settings.ACTION_SETTINGS)
     }
@@ -350,15 +350,19 @@ class ActionExecutor(private val activity: MainActivity) {
             } catch (e: Exception) {
                 null
             }
-            cursor?.use {
-                if (it.moveToFirst()) {
-                    val display = it.getString(0) ?: name
-                    val num = it.getString(1) ?: return then(null)
-                    then(display to num)
-                } else {
-                    then(null)
+            if (cursor == null) {
+                then(null)
+            } else {
+                cursor.use {
+                    if (it.moveToFirst()) {
+                        val display = it.getString(0) ?: name
+                        val num = it.getString(1)
+                        if (num.isNullOrEmpty()) then(null) else then(display to num)
+                    } else {
+                        then(null)
+                    }
                 }
-            } ?: then(null)
+            }
         }
     }
 
