@@ -56,7 +56,7 @@ class SkillsFragment : Fragment() {
                         ?: JSONArray()
                     o.has("results") ->
                         o.optJSONArray("results") ?: JSONArray()
-                    else -> o
+                    else -> JSONArray()
                 }
                 val items = (0 until arr.length()).map { i ->
                     val c = arr.getJSONObject(i)

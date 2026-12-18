@@ -8,6 +8,7 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.text.style.URLSpan
 import androidx.core.content.ContextCompat
 import ai.personalai.app.R
@@ -96,7 +97,7 @@ object Markdown {
             s.replace(m.range.last + 1, m.range.last + 1, "")
             s.replace(start, start + 1, "")
             val end = start + inner.length
-            s.setSpan(StyleSpan(Typeface.MONOSPACE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            s.setSpan(TypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             s.setSpan(
                 ForegroundColorSpan(color(R.color.accent_light)),
                 start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -115,7 +116,7 @@ object Markdown {
             val end = m.range.last + 1
             final.replace(start, end, code)
             val spanEnd = start + code.length
-            final.setSpan(StyleSpan(Typeface.MONOSPACE), start, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            final.setSpan(TypefaceSpan("monospace"), start, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             final.setSpan(
                 ForegroundColorSpan(color(R.color.accent_light)),
                 start, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,

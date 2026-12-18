@@ -380,7 +380,7 @@ class VoiceFragment : Fragment() {
         v.status.setTextColor(
             ContextCompat.getColor(
                 requireContext(),
-                if (isError) R.color.red else R.color.text,
+                if (isError) R.color.danger else R.color.text,
             ),
         )
     }

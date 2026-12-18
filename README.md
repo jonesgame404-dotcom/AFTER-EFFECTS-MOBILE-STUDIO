@@ -64,12 +64,15 @@ PYTHONPATH=vendor .venv/bin/python -m uvicorn app.main:app \
 
 Or simply: `./run.sh`
 
-### 📱 Android APK (v1.1.0 — full assistant)
+### 📱 Android APK (v1.2.0 — fully native UI)
 
 A signed APK is built automatically by GitHub Actions (unit tests + build)
 and published on the
 **[Releases](https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/latest)**
-page (tag `android-v1.1.0`). It is a **native Kotlin app**, not a bare shell:
+page (tag `android-v1.2.0`). The UI is **100% native Kotlin** — no
+WebView, no webpage-in-a-wrapper — with Material screens for Chat
+(streaming Markdown answers + image attach), Voice (continuous STT/TTS),
+Memory, Skills and Settings:
 
 - 📲 **Open installed apps** by voice/text — *"Open WhatsApp / YouTube /
   camera / phone settings"* via PackageManager + Intents, with clear
@@ -82,6 +85,10 @@ page (tag `android-v1.1.0`). It is a **native Kotlin app**, not a bare shell:
   Tamil, Kannada…), continuous conversation, optional "jarvis" wake word
 - 🔋 **Device status** — battery, Wi-Fi/Bluetooth, contacts & dialer
   (confirmed), alarms, maps, opt-in notification reading, SAF file browsing
+
+> **Install note:** if you already have v1.1.0 installed and the maintainer
+> has not set the `RELEASE_KEYSTORE_B64` secret, uninstall the old app first —
+> CI signs each release with a throwaway key.
 
 Permissions are requested **per action** at the moment they are needed —
 never all at startup. On first launch, enter your server URL (emulator

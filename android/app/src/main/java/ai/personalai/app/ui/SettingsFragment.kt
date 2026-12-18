@@ -145,7 +145,7 @@ class SettingsFragment : Fragment() {
         val listenerOn = try {
             Settings.Secure.getString(
                 requireContext().contentResolver,
-                Settings.Secure.ENABLED_NOTIFICATION_LISTENERS,
+                "enabled_notification_listeners",
             )?.contains(requireContext().packageName) == true
         } catch (e: Exception) {
             false
@@ -173,7 +173,7 @@ class SettingsFragment : Fragment() {
         val listenerOn = try {
             Settings.Secure.getString(
                 ctx.contentResolver,
-                Settings.Secure.ENABLED_NOTIFICATION_LISTENERS,
+                "enabled_notification_listeners",
             )?.contains(ctx.packageName) == true
         } catch (e: Exception) {
             false
@@ -193,7 +193,7 @@ class SettingsFragment : Fragment() {
         val loc = ContextCompat.checkSelfPermission(
             requireContext(), Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
-        val tz = Locale.getDefault().id
+        val tz = java.util.TimeZone.getDefault().getID()
         val text = """
             PersonalAI settings
             Server: ${prefs.getString("server", Api.baseUrl)}

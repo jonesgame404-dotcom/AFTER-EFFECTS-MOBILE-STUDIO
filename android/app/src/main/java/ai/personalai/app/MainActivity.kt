@@ -507,7 +507,7 @@ class MainActivity : AppCompatActivity() {
         serverDialogShowing = true
         val input = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_URI
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
             setText(prefs.getString("server", Api.baseUrl))
             setSelection(text.length)
             hint = "http://192.168.1.5:8000"

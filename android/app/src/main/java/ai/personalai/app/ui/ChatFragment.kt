@@ -429,18 +429,21 @@ class ChatFragment : Fragment() {
         dlg.show()
     }
 
-    private fun readUriAsDataUrl(uri: String): String? = try {
-        val input = requireContext().contentResolver.openInputStream(android.net.Uri.parse(uri))
-            ?: return null
-        val bytes = input.use { it.readBytes() }
-        if (bytes.size > 8 * 1024 * 1024) {
-            activity?.runOnUiThread { toast("Image too large (>8MB)") }
-            return null
+    private fun readUriAsDataUrl(uri: String): String? {
+        return try {
+            val input = requireContext().contentResolver
+                .openInputStream(android.net.Uri.parse(uri))
+                ?: return null
+            val bytes = input.use { it.readBytes() }
+            if (bytes.size > 8 * 1024 * 1024) {
+                activity?.runOnUiThread { toast("Image too large (>8MB)") }
+                return null
+            }
+            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            "data:image/jpeg;base64,$b64"
+        } catch (e: Exception) {
+            null
         }
-        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-        "data:image/jpeg;base64,$b64"
-    } catch (e: Exception) {
-        null
     }
 
     /* ---------------------------------------------------------------- */
