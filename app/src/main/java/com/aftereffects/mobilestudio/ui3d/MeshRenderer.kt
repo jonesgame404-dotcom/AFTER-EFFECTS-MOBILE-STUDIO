@@ -395,7 +395,6 @@ class SceneRenderer : GLSurfaceView.Renderer {
         buf.position(0)
         GLES20.glEnableVertexAttribArray(colorPosHandle)
         GLES20.glVertexAttribPointer(colorPosHandle, 3, GLES20.GL_FLOAT, false, 0, buf)
-        GLES20.glPointSize(size)
         GLES20.glDrawArrays(GLES20.GL_POINTS, 0, pts.size / 3)
         GLES20.glDisableVertexAttribArray(colorPosHandle)
     }
@@ -666,7 +665,10 @@ class SceneRenderer : GLSurfaceView.Renderer {
         private const val COLOR_VS = """
             uniform mat4 uMVP;
             attribute vec3 aPos;
-            void main() { gl_Position = uMVP * vec4(aPos, 1.0); }
+            void main() {
+                gl_PointSize = 8.0;
+                gl_Position = uMVP * vec4(aPos, 1.0);
+            }
         """
         private const val COLOR_FS = """
             precision mediump float;

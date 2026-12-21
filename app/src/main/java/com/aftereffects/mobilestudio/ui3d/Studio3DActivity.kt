@@ -21,7 +21,9 @@ import com.aftereffects.mobilestudio.ui.TimelineView
 import com.google.gson.Gson
 import java.io.File
 import java.util.UUID
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
 

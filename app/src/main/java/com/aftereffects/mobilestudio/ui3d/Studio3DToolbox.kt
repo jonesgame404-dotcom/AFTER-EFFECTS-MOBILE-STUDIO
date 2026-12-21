@@ -633,17 +633,22 @@ class Studio3DToolbox(
     private fun transformSelectionDialog() {
         val opts = arrayOf("Move +0.5 X", "Move +0.5 Y", "Move +0.5 Z", "Rotate 15° Y", "Scale 1.2x", "Scale 0.8x", "Custom move…")
         AlertDialog.Builder(ctx).setTitle("Transform Selection").setItems(opts) { _, i ->
-            withEditMesh { em ->
-                when (i) {
-                    0 -> em.translateSelection(0.5f, 0f, 0f)
-                    1 -> em.translateSelection(0f, 0.5f, 0f)
-                    2 -> em.translateSelection(0f, 0f, 0.5f)
-                    3 -> em.rotateSelectionAroundCenter(0f, 15f, 0f)
-                    4 -> em.scaleSelection(1.2f, 1.2f, 1.2f)
-                    5 -> em.scaleSelection(0.8f, 0.8f, 0.8f)
-                    else -> { numDialog("Move X", 0.5f) { v -> em.translateSelection(v, 0f, 0f); finishEdit() }; return@setItems }
+            if (i == 6) {
+                numDialog("Move X", 0.5f) { v ->
+                    withEditMesh { em -> em.translateSelection(v, 0f, 0f); finishEdit() }
                 }
-                finishEdit()
+            } else {
+                withEditMesh { em ->
+                    when (i) {
+                        0 -> em.translateSelection(0.5f, 0f, 0f)
+                        1 -> em.translateSelection(0f, 0.5f, 0f)
+                        2 -> em.translateSelection(0f, 0f, 0.5f)
+                        3 -> em.rotateSelectionAroundCenter(0f, 15f, 0f)
+                        4 -> em.scaleSelection(1.2f, 1.2f, 1.2f)
+                        5 -> em.scaleSelection(0.8f, 0.8f, 0.8f)
+                    }
+                    finishEdit()
+                }
             }
         }.setNegativeButton("Cancel", null).show()
     }
