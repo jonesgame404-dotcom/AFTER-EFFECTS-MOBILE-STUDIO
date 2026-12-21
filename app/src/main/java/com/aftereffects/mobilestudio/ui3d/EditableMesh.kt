@@ -37,17 +37,20 @@ class EditableMesh {
         /** Build an editable mesh from triangle soup (welding duplicated vertices). */
         fun fromMeshData(md: MeshData): EditableMesh {
             val em = EditableMesh()
-            val map = HashMap<Long, Int>()
+            val map = HashMap<Long, MutableList<Int>>()
             fun vid(x: Float, y: Float, z: Float): Int {
                 val qx = (x * 10000f).roundToInt()
                 val qy = (y * 10000f).roundToInt()
                 val qz = (z * 10000f).roundToInt()
                 val key = (qx.toLong() * 73856093L) xor (qy.toLong() * 19349663L) xor (qz.toLong() * 83492791L)
-                map[key]?.let { return it }
+                val list = map.getOrPut(key) { ArrayList() }
+                for (id in list) {
+                    if (abs(em.px[id] - x) < 1e-4f && abs(em.py[id] - y) < 1e-4f && abs(em.pz[id] - z) < 1e-4f) return id
+                }
                 val id = em.px.size
                 em.px.add(x); em.py.add(y); em.pz.add(z)
                 em.uvU.add(0f); em.uvV.add(0f)
-                map[key] = id
+                list.add(id)
                 return id
             }
             val v = md.vertices
@@ -305,12 +308,10 @@ class EditableMesh {
                     else -> b to a
                 }
                 faces[t * 3] = fa; faces[t * 3 + 1] = fb; faces[t * 3 + 2] = third
-                addTri(fa, a2, third)
+                // face rebuild: fa→a2→b2→fb fan to third (3 tris, no duplicates)
+                faces[t * 3] = fa; faces[t * 3 + 1] = a2; faces[t * 3 + 2] = third
                 addTri(a2, b2, third)
                 addTri(b2, fb, third)
-                faces[t * 3] = fa; faces[t * 3 + 1] = b2; faces[t * 3 + 2] = third
-                // replace original tri with the middle piece only
-                faces[t * 3] = a2; faces[t * 3 + 1] = b2; faces[t * 3 + 2] = third
             }
         }
         dropDegenerate()

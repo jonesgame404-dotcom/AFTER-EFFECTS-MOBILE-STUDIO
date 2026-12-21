@@ -183,10 +183,12 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                 scene.selectedObjectId = id
             }
             override fun refreshPanels() {
+                rebuildSceneFromComp()
                 buildLayersList()
                 buildPropertiesPanel()
                 timeline.selectedLayerId = selectedObjectId
                 timeline.invalidate()
+                glViewport.requestRender()
             }
             override fun pushUndo() = pushUndoState()
             override fun persistMesh(layerId: String, mesh: MeshData) { editedMeshes[layerId] = mesh }
