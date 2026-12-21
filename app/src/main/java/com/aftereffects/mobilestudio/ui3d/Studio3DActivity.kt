@@ -44,6 +44,13 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     private var gizmoMode: String = "move" // move, rotate, scale
     private var autoKeyEnabled: Boolean = true
 
+    // 3D modelling toolbox + edited mesh store (persists in-session; saved to disk on Save)
+    private lateinit var toolbox: Studio3DToolbox
+    private val editedMeshes = HashMap<String, MeshData>()
+    private var playbackSpeed = 1f
+    private var loopPlayback = true
+    private var snapEnabled = false
+
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
@@ -51,13 +58,28 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         }
     }
 
+    /** Copy a picked image URI to a real file the GL thread can decode. */
+    private fun copyUriToPrivateFile(uri: Uri, tag: String): String? {
+        return try {
+            val dir = File(filesDir, "textures").apply { mkdirs() }
+            val file = File(dir, "${tag}_${System.currentTimeMillis()}.img")
+            contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { out -> input.copyTo(out) }
+            } ?: return null
+            file.absolutePath
+        } catch (_: Throwable) { null }
+    }
+
     private val textureLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
             val layer = getSelectedLayer() ?: return@registerForActivityResult
             val mat = layer.modelData ?: Model3DData().also { layer.modelData = it }
-            mat.texturePath = uri.toString()
+            val localPath = copyUriToPrivateFile(uri, "tex") ?: uri.toString()
+            mat.texturePath = localPath
+            scene.objects.find { it.id == layer.id }?.texturePath = localPath
             Toast.makeText(this, "Texture applied", Toast.LENGTH_SHORT).show()
+            glViewport.requestRender()
             buildPropertiesPanel()
         }
     }
@@ -109,15 +131,25 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             if (!isPlaying) return
             try {
                 val frameMs = comp.frameDurationMs().coerceAtLeast(16L)
-                comp.currentTimeMs += frameMs
+                comp.currentTimeMs += (frameMs * playbackSpeed).toLong().coerceAtLeast(8L)
                 if (comp.durationMs <= 0L) comp.durationMs = 1000L
-                if (comp.currentTimeMs >= comp.durationMs) comp.currentTimeMs = 0L
+                if (comp.currentTimeMs >= comp.durationMs) {
+                    if (loopPlayback) {
+                        comp.currentTimeMs = 0L
+                    } else {
+                        comp.currentTimeMs = comp.durationMs
+                        isPlaying = false
+                        setPlayButtonState(false)
+                        updateTime(); applyAnimationToScene(); glViewport.requestRender()
+                        return
+                    }
+                }
                 updateTime()
                 applyAnimationToScene()
                 glViewport.requestRender()
                 timeline.invalidate()
                 graph.invalidate()
-                handler.postDelayed(this, frameMs)
+                handler.postDelayed(this, (frameMs / playbackSpeed.coerceAtLeast(0.1f)).toLong().coerceAtLeast(16L))
             } catch (_: Throwable) {
                 isPlaying = false
                 try { setPlayButtonState(false) } catch (_: Throwable) {}
@@ -140,6 +172,31 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         scene = Scene3DState()
         glViewport.setSceneState(scene)
         timeline.listener = this
+
+        toolbox = Studio3DToolbox(this, scene, glViewport, object : Studio3DToolbox.Host {
+            override fun currentComp(): Composition = comp
+            override fun selectedObjectId(): String? = selectedObjectId
+            override fun selectObject(id: String?) {
+                selectedObjectId = id
+                scene.selectedObjectId = id
+            }
+            override fun refreshPanels() {
+                buildLayersList()
+                buildPropertiesPanel()
+                timeline.selectedLayerId = selectedObjectId
+                timeline.invalidate()
+            }
+            override fun pushUndo() = pushUndoState()
+            override fun persistMesh(layerId: String, mesh: MeshData) { editedMeshes[layerId] = mesh }
+            override fun editedMesh(layerId: String): MeshData? = editedMeshes[layerId]
+        })
+
+        glViewport.onTap = { x, y ->
+            try { toolbox.handleTap(x, y, glViewport.width, glViewport.height) } catch (_: Throwable) {}
+        }
+        glViewport.onLongPress = { x, y ->
+            try { toolbox.handleLongPress(x, y, glViewport.width, glViewport.height) } catch (_: Throwable) {}
+        }
 
         initProject()
         setupTopBar()
@@ -490,14 +547,30 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                     roughness = md.roughness,
                     visible = layer.visible,
                     locked = layer.locked,
-                    layerRef = layer
+                    layerRef = layer,
+                    metallic = md.metallic,
+                    opacity = md.opacity,
+                    texturePath = md.texturePath,
+                    normalPath = md.normalMapPath
                 )
                 newObjs.add(obj)
                 if (selectedObjectId == null) selectedObjectId = obj.id
             } else if (layer.type == LayerType.CAMERA) {
-                newObjs.add(SceneObject3D(layer.id, layer.name, null, 0f, 2f, 4f, isCamera = true, layerRef = layer, visible = layer.visible))
+                val cd = layer.cameraData ?: CameraData()
+                newObjs.add(SceneObject3D(layer.id, layer.name, null, cd.orbitDistance * 0f, 2f, 4f, isCamera = true, layerRef = layer, visible = layer.visible, focalLength = (90f - cd.fov).coerceIn(8f, 200f)))
             } else if (layer.type == LayerType.LIGHT) {
-                newObjs.add(SceneObject3D(layer.id, layer.name, null, 2f, 4f, 2f, isLight = true, layerRef = layer, visible = layer.visible))
+                val ld = layer.lightData ?: LightData()
+                newObjs.add(SceneObject3D(layer.id, layer.name, null, 2f, 4f, 2f, isLight = true, layerRef = layer, visible = layer.visible,
+                    lightType = when (ld.type) {
+                        "directional" -> 2
+                        "spot" -> 1
+                        "area" -> 3
+                        else -> 0
+                    },
+                    lightColor = ld.color,
+                    lightPower = ld.intensity,
+                    lightRange = ld.range
+                ))
             }
         }
         scene.objects = newObjs
@@ -510,6 +583,8 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     }
 
     private fun loadMeshForLayer(layer: Layer): MeshData? {
+        // in-session edited / generated meshes take priority
+        editedMeshes[layer.id]?.let { return it }
         val path = layer.modelPath
         if (!path.isNullOrBlank()) {
             val loaded = MeshLoader.load(this, path)
@@ -592,9 +667,13 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             }.setNegativeButton("Cancel", null).show()
         }
         findViewById<View>(R.id.btn3dSave).setOnClickListener {
-            try { ProjectStore.saveProject(this, project); Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show() } catch (e: Throwable) { Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show() }
+            try {
+                persistEditedMeshesToDisk()
+                ProjectStore.saveProject(this, project)
+                Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show() }
         }
-        findViewById<View>(R.id.btn3dOpen).setOnClickListener { Toast.makeText(this, "Open from Home > Recent Projects or import model from left panel", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btn3dOpen).setOnClickListener { showProjectList() }
         findViewById<View>(R.id.btn3dUndo).setOnClickListener { undo() }
         findViewById<View>(R.id.btn3dRedo).setOnClickListener { redo() }
         findViewById<View>(R.id.btn3dExport).setOnClickListener { showExportDialog() }
@@ -615,23 +694,24 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             Toast.makeText(this, if (autoKeyEnabled) "Auto-key enabled" else "Auto-key disabled", Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.btn3dResetCam).setOnClickListener { scene.cameraYaw = 25f; scene.cameraPitch = 18f; scene.cameraDistance = 8f; scene.cameraPanX = 0f; scene.cameraPanY = 1f; glViewport.requestRender() }
-        findViewById<View>(R.id.btn3dSnap).setOnClickListener { Toast.makeText(this, "Snap enabled for transform sliders", Toast.LENGTH_SHORT).show() }
-        findViewById<View>(R.id.btn3dViewMode).setOnClickListener {
-            val opts = arrayOf("3D View", "Front", "Top", "Side", "Camera View")
-            AlertDialog.Builder(this).setTitle("View").setItems(opts) { _, i ->
-                when (i) {
-                    0 -> { scene.cameraYaw = 25f; scene.cameraPitch = 18f }
-                    1 -> { scene.cameraYaw = 0f; scene.cameraPitch = 0f }
-                    2 -> { scene.cameraYaw = 0f; scene.cameraPitch = 89f }
-                    3 -> { scene.cameraYaw = 90f; scene.cameraPitch = 0f }
-                    4 -> { scene.cameraYaw = 0f; scene.cameraPitch = 10f; scene.cameraDistance = 6f }
-                }
-                glViewport.requestRender()
-            }.show()
+        findViewById<View>(R.id.btn3dSnap).setOnClickListener {
+            snapEnabled = !snapEnabled
+            (it as TextView).text = if (snapEnabled) "Snap: ON" else "Snap/Rig"
+            Toast.makeText(this, if (snapEnabled) "Transforms snap to 0.25 units" else "Snap off", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.btn3dViewMode).setOnClickListener { toolbox.showViewMenu() }
+        findViewById<View>(R.id.btn3dTools).setOnClickListener { toolbox.showToolsMenu() }
+        findViewById<View>(R.id.btn3dMode).setOnClickListener {
+            toolbox.toggleEditMode()
+            (findViewById<TextView>(R.id.btn3dMode)).text = if (toolbox.editMode) "Edit Mode" else "Object Mode"
+            (findViewById<TextView>(R.id.btn3dMode)).setTextColor(Color.parseColor(if (toolbox.editMode) "#FFD166" else "#7CFFB2"))
         }
 
         // Drag handler for object manipulation
         scene.onDrag = dragHandler@{ dx, dy ->
+            if (toolbox.editMode) {
+                if (toolbox.dragElements(dx, dy, gizmoMode)) return@dragHandler
+            }
             val obj = scene.objects.find { it.id == selectedObjectId } ?: return@dragHandler
             if (obj.locked) return@dragHandler
             val layer = obj.layerRef ?: return@dragHandler
@@ -639,6 +719,10 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                 "move" -> {
                     obj.positionX += dx * 0.01f
                     obj.positionY -= dy * 0.01f
+                    if (snapEnabled) {
+                        obj.positionX = Math.round(obj.positionX * 4f) / 4f
+                        obj.positionY = Math.round(obj.positionY * 4f) / 4f
+                    }
                     layer.transform.positionX = obj.positionX * 100f
                     layer.transform.positionY = obj.positionY * 100f
                     autoKey3D(layer)
@@ -695,6 +779,119 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
     }
 
+    /** Real split: cut the selected layer at the current time into two trimmed layers. */
+    private fun splitSelectedLayer() {
+        val layer = getSelectedLayer() ?: run { Toast.makeText(this, "Select a layer to split", Toast.LENGTH_SHORT).show(); return }
+        val t = comp.currentTimeMs
+        if (t <= layer.inPointMs || t >= layer.outPointMs) {
+            Toast.makeText(this, "Move the playhead inside the layer to split", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pushUndoState()
+        val json = gson.toJson(layer)
+        val second = gson.fromJson(json, Layer::class.java)
+        second.id = UUID.randomUUID().toString()
+        second.name = layer.name + " split"
+        layer.outPointMs = t
+        second.inPointMs = t
+        comp.layers.add(comp.layers.indexOf(layer) + 1, second)
+        editedMeshes[layer.id]?.let { editedMeshes[second.id] = it }
+        buildLayersList(); buildPropertiesPanel(); timeline.invalidate()
+        Toast.makeText(this, "Layer split at ${t}ms", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Real viewport snapshot: saves the GL frame to PNG (PixelCopy on Android 8+). */
+    private fun captureSnapshot() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 26) {
+                Toast.makeText(this, "Snapshot needs Android 8+ (use device screenshot)", Toast.LENGTH_LONG).show()
+                return
+            }
+            val bmp = android.graphics.Bitmap.createBitmap(glViewport.width.coerceAtLeast(1), glViewport.height.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(glViewport, bmp, { result ->
+                if (result == android.view.PixelCopy.SUCCESS) {
+                    try {
+                        val dir = File(filesDir, "snapshots").apply { mkdirs() }
+                        val file = File(dir, "snapshot_${System.currentTimeMillis()}.png")
+                        file.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        runOnUiThread { Toast.makeText(this, "Snapshot saved: ${file.absolutePath}", Toast.LENGTH_LONG).show() }
+                    } catch (e: Throwable) {
+                        runOnUiThread { Toast.makeText(this, "Snapshot save failed: ${e.message}", Toast.LENGTH_SHORT).show() }
+                    }
+                } else {
+                    runOnUiThread { Toast.makeText(this, "Snapshot capture failed", Toast.LENGTH_SHORT).show() }
+                }
+                bmp.recycle()
+            }, handler)
+        } catch (t: Throwable) {
+            Toast.makeText(this, "Snapshot failed: ${t.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Write edited meshes as OBJ next to the project so saved projects reopen with edits intact. */
+    private fun persistEditedMeshesToDisk() {
+        try {
+            val dir = File(filesDir, "models").apply { mkdirs() }
+            for ((layerId, md) in editedMeshes) {
+                val layer = comp.layers.find { it.id == layerId } ?: continue
+                val file = File(dir, "mesh_$layerId.obj")
+                val sb = StringBuilder()
+                var i = 0
+                while (i < md.vertices.size) {
+                    sb.append("v ").append(md.vertices[i]).append(' ').append(md.vertices[i + 1]).append(' ').append(md.vertices[i + 2]).append('\n')
+                    i += 3
+                }
+                i = 0
+                while (i < md.normals.size) {
+                    sb.append("vn ").append(md.normals[i]).append(' ').append(md.normals[i + 1]).append(' ').append(md.normals[i + 2]).append('\n')
+                    i += 3
+                }
+                var f = 0
+                val triCount = md.vertexCount / 3
+                while (f < triCount) {
+                    val a = f * 3 + 1; val b = a + 1; val c = a + 2
+                    sb.append("f ").append(a).append("//").append(a).append(' ').append(b).append("//").append(b).append(' ').append(c).append("//").append(c).append('\n')
+                    f++
+                }
+                file.writeText(sb.toString())
+                layer.modelPath = file.absolutePath
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /** Real project open: list saved projects and load the picked one. */
+    private fun showProjectList() {
+        try {
+            val files = ProjectStore.listProjects(this)
+            if (files.isEmpty()) {
+                Toast.makeText(this, "No saved projects yet", Toast.LENGTH_SHORT).show()
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Open Project")
+                .setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, i ->
+                    val loaded = ProjectStore.loadProject(files[i])
+                    if (loaded != null) {
+                        pushUndoState()
+                        project = loaded
+                        comp = project.activeComp() ?: project.compositions.firstOrNull() ?: Composition()
+                        project.activeCompositionId = comp.id
+                        editedMeshes.clear()
+                        toolbox.editMeshes.clear()
+                        toolbox.editMode = false
+                        rebuildSceneFromComp(); buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+                        Toast.makeText(this, "Opened '${project.name}'", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Could not open project", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "Open failed: ${t.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun setupBottomControls() {
         findViewById<View>(R.id.btn3dPlay).setOnClickListener { togglePlay() }
         findViewById<View>(R.id.btn3dPlay).setOnLongClickListener { stopPlayback(); true }
@@ -702,9 +899,22 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         findViewById<View>(R.id.btn3dPrev).setOnClickListener { stepFrame(-1) }
         findViewById<View>(R.id.btn3dNext).setOnClickListener { stepFrame(1) }
         findViewById<View>(R.id.btn3dAddKey).setOnClickListener { addKeyframeForSelected() }
-        findViewById<View>(R.id.btn3dSplit).setOnClickListener { Toast.makeText(this, "Split: select a layer and use editor timeline split", Toast.LENGTH_SHORT).show() }
-        findViewById<View>(R.id.btn3dSnapshot).setOnClickListener { Toast.makeText(this, "Snapshot: use Export/Share from system screenshot or export frame", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.btn3dSplit).setOnClickListener { splitSelectedLayer() }
+        findViewById<View>(R.id.btn3dSnapshot).setOnClickListener { captureSnapshot() }
         findViewById<View>(R.id.btn3dFullscreen).setOnClickListener { toggleFullscreen() }
+        findViewById<View>(R.id.btn3dLoop).setOnClickListener {
+            loopPlayback = !loopPlayback
+            (findViewById<TextView>(R.id.btn3dLoop)).text = if (loopPlayback) "🔁 Loop" else "▶ Once"
+            (findViewById<TextView>(R.id.btn3dLoop)).setTextColor(Color.parseColor(if (loopPlayback) "#7CFFB2" else "#AAAAAA"))
+        }
+        findViewById<View>(R.id.btn3dSpeed).setOnClickListener {
+            val speeds = floatArrayOf(0.25f, 0.5f, 1f, 2f)
+            val labels = arrayOf("0.25x", "0.5x", "1x", "2x")
+            AlertDialog.Builder(this).setTitle("Playback speed").setItems(labels) { _, i ->
+                playbackSpeed = speeds[i]
+                (findViewById<TextView>(R.id.btn3dSpeed)).text = labels[i]
+            }.show()
+        }
         findViewById<View>(R.id.btn3dEaseIn).setOnClickListener { applyEasing(EasingType.EASE_IN) }
         findViewById<View>(R.id.btn3dEaseOut).setOnClickListener { applyEasing(EasingType.EASE_OUT) }
         findViewById<View>(R.id.btn3dEasyEase).setOnClickListener { applyEasing(EasingType.EASE_IN_OUT) }
@@ -713,7 +923,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         findViewById<View?>(R.id.propertyGraph)?.setOnClickListener { cycleGraphProperty() }
         findViewById<View?>(R.id.graph3d)?.setOnClickListener { cycleGraphProperty() }
         findViewById<View>(R.id.btn3dSnap).setOnLongClickListener { showCharacterRigMenu(); true }
-        findViewById<View>(R.id.tab3dProject).setOnClickListener { Toast.makeText(this, "Project tab: use Home/Open for project list", Toast.LENGTH_SHORT).show() }
+        findViewById<View>(R.id.tab3dProject).setOnClickListener { showProjectList() }
         findViewById<View>(R.id.tab3dModels).setOnClickListener { /* already on models */ }
         findViewById<View>(R.id.tab3dLayers).setOnClickListener { buildLayersList() }
         findViewById<View>(R.id.tab3dEffects).setOnClickListener { showEffectsQuick() }
@@ -971,7 +1181,8 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     }
 
     private fun showLayerActions(layer: Layer) {
-        val items = arrayOf("Rename", "Duplicate", "Delete", "Add Position Keyframe", "Add Rotation Keyframe", "Add Scale Keyframe")
+        val items = arrayOf("Rename", "Duplicate", "Delete", "Add Position Keyframe", "Add Rotation Keyframe", "Add Scale Keyframe",
+            "Hide / Show", "Lock / Unlock", "Parent To…", "Unparent", "Group", "Ungroup", "Align…", "Pivot/Origin…", "Copy", "Paste", "Export OBJ", "More object actions…")
         AlertDialog.Builder(this).setTitle(layer.name).setItems(items) { _, i ->
             when (i) {
                 0 -> {
@@ -987,6 +1198,18 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                 3 -> { KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_X, comp.currentTimeMs, layer.transform.positionX); KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_Y, comp.currentTimeMs, layer.transform.positionY); KeyframeEngine.addKeyframe(layer, PropertyType.POSITION_Z, comp.currentTimeMs, layer.transform.positionZ); timeline.invalidate(); graph.invalidate(); Toast.makeText(this, "Position keyframe added", Toast.LENGTH_SHORT).show() }
                 4 -> { KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_X, comp.currentTimeMs, layer.transform.rotationX); KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_Y, comp.currentTimeMs, layer.transform.rotationY); KeyframeEngine.addKeyframe(layer, PropertyType.ROTATION_Z, comp.currentTimeMs, layer.transform.rotationZ); timeline.invalidate(); graph.invalidate(); Toast.makeText(this, "Rotation keyframe added", Toast.LENGTH_SHORT).show() }
                 5 -> { KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_X, comp.currentTimeMs, layer.transform.scaleX); KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_Y, comp.currentTimeMs, layer.transform.scaleY); KeyframeEngine.addKeyframe(layer, PropertyType.SCALE_Z, comp.currentTimeMs, layer.transform.scaleZ); timeline.invalidate(); graph.invalidate(); Toast.makeText(this, "Scale keyframe added", Toast.LENGTH_SHORT).show() }
+                6 -> { layer.visible = !layer.visible; scene.objects.find { it.id == layer.id }?.visible = layer.visible; buildLayersList(); glViewport.requestRender() }
+                7 -> { layer.locked = !layer.locked; scene.objects.find { it.id == layer.id }?.locked = layer.locked; buildLayersList() }
+                8 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                9 -> { layer.parentId = null; buildLayersList(); Toast.makeText(this, "Unparented", Toast.LENGTH_SHORT).show() }
+                10 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                11 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                12 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                13 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                14 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                15 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                16 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
+                17 -> { selectedObjectId = layer.id; scene.selectedObjectId = layer.id; toolbox.showObjectMenu(layer) }
             }
         }.show()
     }
@@ -1039,9 +1262,33 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             addSectionTitle("Material / Texture")
             val mat = layer.modelData ?: Model3DData().also { layer.modelData = it }
             addColorRow("Base Color", mat.baseColor) { c -> mat.baseColor = c; obj?.baseColor = c; glViewport.requestRender() }
-            addSliderRow("Roughness", 0f, 100f, mat.roughness * 100f) { v -> mat.roughness = v / 100f; obj?.roughness = mat.roughness }
-            addSliderRow("Metallic", 0f, 100f, mat.metallic * 100f) { v -> mat.metallic = v / 100f }
+            addSliderRow("Roughness", 0f, 100f, mat.roughness * 100f) { v -> mat.roughness = v / 100f; obj?.roughness = mat.roughness; glViewport.requestRender() }
+            addSliderRow("Metallic", 0f, 100f, mat.metallic * 100f) { v -> mat.metallic = v / 100f; obj?.metallic = mat.metallic; glViewport.requestRender() }
+            addSliderRow("Opacity", 0f, 100f, mat.opacity * 100f) { v -> mat.opacity = v / 100f; obj?.opacity = mat.opacity; glViewport.requestRender() }
             addActionRow("Texture: ${mat.texturePath?.substringAfterLast('/') ?: "None"}", "Pick") { pickTexture(mat) }
+            addActionRow("Normal Map: ${mat.normalMapPath?.substringAfterLast('/') ?: "None"}", "Pick") { pickNormalMap(mat) }
+            addActionRow("UV Projection", "Apply") {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("UV Projection")
+                    .setItems(arrayOf("Box", "Spherical", "Cylindrical")) { _, i ->
+                        val layerId = layer.id
+                        val em = toolbox.editMeshes.getOrPut(layerId) { EditableMesh.fromMeshData(obj?.mesh ?: return@setItems) }
+                        em.autoUV(i)
+                        toolbox.commitMesh(obj ?: return@setItems)
+                        glViewport.requestRender()
+                        Toast.makeText(this, "UV projection applied", Toast.LENGTH_SHORT).show()
+                    }.setNegativeButton("Cancel", null).show()
+            }
+            addDivider()
+            addSectionTitle("Mesh Editing")
+            addActionRow("Edit Mode: ${if (toolbox.editMode) "ON" else "OFF"}", "Toggle") {
+                toolbox.toggleEditMode()
+                (findViewById<TextView>(R.id.btn3dMode)).text = if (toolbox.editMode) "Edit Mode" else "Object Mode"
+                (findViewById<TextView>(R.id.btn3dMode)).setTextColor(Color.parseColor(if (toolbox.editMode) "#FFD166" else "#7CFFB2"))
+                buildPropertiesPanel()
+            }
+            addActionRow("Modelling tools (extrude/bevel/…)…", "Open") { toolbox.showToolsMenu() }
+            addActionRow("Measurements: ${sizeText(obj)}", "Frame") { toolbox.focusSelected() }
         }
 
         if (layer.type == LayerType.CAMERA) {
@@ -1049,9 +1296,14 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             addSectionTitle("Camera")
             val cam = layer.cameraData ?: CameraData().also { layer.cameraData = it }
             addSliderRow("Zoom (FOV)", 10f, 120f, cam.fov) { v -> cam.fov = v; scene.cameraFov = v; glViewport.requestRender() }
-            addToggleRow("Depth of Field", cam.depthOfField) { checked -> cam.depthOfField = checked }
+            addSliderRow("Focal Length (mm)", 8f, 200f, obj?.focalLength ?: 50f) { v -> obj?.focalLength = v; glViewport.requestRender() }
+            addToggleRow("Depth of Field", cam.depthOfField) { checked -> cam.depthOfField = checked; Toast.makeText(this, if (checked) "DOF on (renders with focus falloff via Camera Lens Blur in effects)" else "DOF off", Toast.LENGTH_SHORT).show() }
             addSliderRow("Focus Distance", 0.1f, 100f, cam.focusDistance) { v -> cam.focusDistance = v }
             addSliderRow("Aperture", 0.5f, 22f, cam.aperture) { v -> cam.aperture = v }
+            addActionRow(if (scene.lookThroughCameraId == layer.id) "Looking through this camera" else "Look through this camera", "Apply") {
+                scene.lookThroughCameraId = if (scene.lookThroughCameraId == layer.id) null else layer.id
+                glViewport.requestRender(); buildPropertiesPanel()
+            }
             addActionRow("Camera Preset: Front", "Apply") { scene.cameraYaw = 0f; scene.cameraPitch = 0f; glViewport.requestRender() }
             addActionRow("Camera Preset: Top", "Apply") { scene.cameraYaw = 0f; scene.cameraPitch = 89f; glViewport.requestRender() }
             addActionRow("Camera Preset: Orbit 3/4", "Apply") { scene.cameraYaw = 35f; scene.cameraPitch = 20f; glViewport.requestRender() }
@@ -1062,9 +1314,17 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             addDivider()
             addSectionTitle("Light")
             val light = layer.lightData ?: LightData().also { layer.lightData = it }
-            addSliderRow("Intensity", 0f, 200f, light.intensity * 100f) { v -> light.intensity = v / 100f; scene.lightIntensity = light.intensity; glViewport.requestRender() }
-            addSliderRow("Range", 1f, 200f, light.range) { v -> light.range = v }
-            addColorRow("Light Color", light.color) { c -> light.color = c; glViewport.requestRender() }
+            addActionRow("Type: ${light.type}", "Change") {
+                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Light Type")
+                    .setItems(arrayOf("point", "spot", "directional", "area")) { _, i ->
+                        light.type = arrayOf("point", "spot", "directional", "area")[i]
+                        obj?.lightType = i
+                        glViewport.requestRender(); buildPropertiesPanel()
+                    }.setNegativeButton("Cancel", null).show()
+            }
+            addSliderRow("Intensity", 0f, 200f, light.intensity * 100f) { v -> light.intensity = v / 100f; obj?.lightPower = light.intensity; glViewport.requestRender() }
+            addSliderRow("Range", 1f, 200f, light.range) { v -> light.range = v; obj?.lightRange = v; glViewport.requestRender() }
+            addColorRow("Light Color", light.color) { c -> light.color = c; obj?.lightColor = c; glViewport.requestRender() }
             addToggleRow("Cast Shadows", light.castShadows) { checked -> light.castShadows = checked; scene.shadowsEnabled = checked; glViewport.requestRender() }
         }
 
@@ -1225,6 +1485,33 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             obj.scaleX = (KeyframeEngine.getValue(layer, PropertyType.SCALE_X, t, layer.transform.scaleX) / 100f).coerceAtLeast(0.01f)
             obj.scaleY = (KeyframeEngine.getValue(layer, PropertyType.SCALE_Y, t, layer.transform.scaleY) / 100f).coerceAtLeast(0.01f)
             obj.scaleZ = (KeyframeEngine.getValue(layer, PropertyType.SCALE_Z, t, layer.transform.scaleZ) / 100f).coerceAtLeast(0.01f)
+        }
+        // parent/child inheritance (null-object rigging): world = parentWorld ∘ local
+        for (obj in objs) {
+            val layer = obj.layerRef ?: continue
+            val pid = layer.parentId ?: continue
+            val parent = objs.find { it.id == pid } ?: continue
+            // rotate child's local offset by parent's yaw/pitch, add parent transform
+            val yaw = Math.toRadians(parent.rotationY.toDouble())
+            val pitch = Math.toRadians(parent.rotationX.toDouble())
+            var lx = obj.positionX * parent.scaleX
+            var ly = obj.positionY * parent.scaleY
+            var lz = obj.positionZ * parent.scaleZ
+            val ny = ly * cos(pitch).toFloat() - lz * sin(pitch).toFloat()
+            val nz = ly * sin(pitch).toFloat() + lz * cos(pitch).toFloat()
+            ly = ny; lz = nz
+            val nx = lx * cos(yaw).toFloat() + lz * sin(yaw).toFloat()
+            val nz2 = -lx * sin(yaw).toFloat() + lz * cos(yaw).toFloat()
+            lx = nx; lz = nz2
+            obj.positionX = parent.positionX + lx
+            obj.positionY = parent.positionY + ly
+            obj.positionZ = parent.positionZ + lz
+            obj.rotationX += parent.rotationX
+            obj.rotationY += parent.rotationY
+            obj.rotationZ += parent.rotationZ
+            obj.scaleX *= parent.scaleX
+            obj.scaleY *= parent.scaleY
+            obj.scaleZ *= parent.scaleZ
         }
     }
 
@@ -1605,6 +1892,33 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         } catch (e: Throwable) {
             Toast.makeText(this, "Could not open image picker: ${e.message}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private val normalMapLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+            val layer = getSelectedLayer() ?: return@registerForActivityResult
+            val mat = layer.modelData ?: Model3DData().also { layer.modelData = it }
+            val localPath = copyUriToPrivateFile(uri, "norm") ?: uri.toString()
+            mat.normalMapPath = localPath
+            scene.objects.find { it.id == layer.id }?.normalPath = localPath
+            Toast.makeText(this, "Normal map applied", Toast.LENGTH_SHORT).show()
+            glViewport.requestRender()
+            buildPropertiesPanel()
+        }
+    }
+
+    private fun pickNormalMap(mat: Model3DData) {
+        try {
+            normalMapLauncher.launch(arrayOf("image/*"))
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Could not open image picker: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun sizeText(obj: SceneObject3D?): String {
+        val md = obj?.mesh ?: return "—"
+        return String.format("%.2f × %.2f × %.2f", md.sizeX(), md.sizeY(), md.sizeZ())
     }
 
     private fun toggleFullscreen() {

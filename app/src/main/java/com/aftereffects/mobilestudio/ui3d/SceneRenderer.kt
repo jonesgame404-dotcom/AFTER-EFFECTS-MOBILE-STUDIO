@@ -29,6 +29,15 @@ class GLViewportView @JvmOverloads constructor(
     private var lastY = 0f
     private var activePointerId = -1
     private var mode: Int = 0 // 0 orbit, 1 pan
+    private var downX = 0f
+    private var downY = 0f
+    private var movedFar = false
+    private var downTime = 0L
+
+    /** single-finger tap (for picking) */
+    var onTap: ((Float, Float) -> Unit)? = null
+    /** long press (context menu / finish spline) */
+    var onLongPress: ((Float, Float) -> Unit)? = null
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -56,9 +65,13 @@ class GLViewportView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastX = event.x; lastY = event.y
+                downX = event.x; downY = event.y
+                downTime = System.currentTimeMillis()
+                movedFar = false
                 activePointerId = event.getPointerId(0)
             }
             MotionEvent.ACTION_MOVE -> {
+                if (hypot(event.x - downX, event.y - downY) > 14f) movedFar = true
                 if (event.pointerCount >= 2) {
                     // two-finger: orbit/pan
                     val dx = event.x - lastX
@@ -93,7 +106,15 @@ class GLViewportView @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                scene.onDragEnd?.invoke()
+                if (!movedFar && event.pointerCount <= 1) {
+                    if (System.currentTimeMillis() - downTime > 550) {
+                        onLongPress?.invoke(event.x, event.y)
+                    } else {
+                        onTap?.invoke(event.x, event.y)
+                    }
+                } else {
+                    scene.onDragEnd?.invoke()
+                }
             }
         }
         return true
@@ -116,6 +137,20 @@ class Scene3DState {
     var showGizmo: Boolean = true
     var lightIntensity: Float = 1.0f
     var shadowsEnabled: Boolean = true
+
+    // Viewport / shading state
+    var orthoMode: Boolean = false
+    var shadingMode: Int = 1 // 0 wireframe, 1 solid, 2 material, 3 rendered
+    var showAxes: Boolean = true
+    var showMeasurements: Boolean = false
+    var lookThroughCameraId: String? = null // null = orbit viewport camera
+    var ambientLight: Float = 0.35f
+
+    // Edit-mode overlays (world space lines & points for selection highlight)
+    @Volatile var overlayLines: FloatArray? = null      // xyz pairs
+    @Volatile var overlayLineColor: FloatArray = floatArrayOf(1f, 0.85f, 0.1f, 1f)
+    @Volatile var overlayPoints: FloatArray? = null     // xyz per point
+    @Volatile var overlayPointSize: Float = 8f
 
     @Volatile var objects: List<SceneObject3D> = emptyList()
     var currentTimeMs: Long = 0L
@@ -144,5 +179,19 @@ data class SceneObject3D(
     var isCamera: Boolean = false,
     var isLight: Boolean = false,
     var isBackground: Boolean = false,
-    var layerRef: Layer? = null
+    var layerRef: Layer? = null,
+    // material
+    var metallic: Float = 0f,
+    var opacity: Float = 1f,
+    var texturePath: String? = null,
+    var normalPath: String? = null,
+    var smoothShaded: Boolean = false,
+    // lights / cameras
+    var lightType: Int = 0,          // 0 point, 1 spot, 2 directional, 3 area
+    var lightColor: Int = 0xFFFFFF,
+    var lightPower: Float = 1f,
+    var lightRange: Float = 10f,
+    var focalLength: Float = 50f,    // camera focal length (mm)
+    // mesh edit generation — bump to invalidate GPU cache after in-place edits
+    var meshGen: Int = 0
 )

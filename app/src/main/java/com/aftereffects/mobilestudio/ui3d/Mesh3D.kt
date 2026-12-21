@@ -19,7 +19,8 @@ data class MeshData(
     val indices: IntArray? = null,
     val vertexCount: Int = vertices.size / 3,
     val minX: Float = 0f, val minY: Float = 0f, val minZ: Float = 0f,
-    val maxX: Float = 0f, val maxY: Float = 0f, val maxZ: Float = 0f
+    val maxX: Float = 0f, val maxY: Float = 0f, val maxZ: Float = 0f,
+    val uvs: FloatArray? = null // u,v per vertex (may be null)
 ) {
     fun centerX() = (minX + maxX) / 2f
     fun centerY() = (minY + maxY) / 2f
