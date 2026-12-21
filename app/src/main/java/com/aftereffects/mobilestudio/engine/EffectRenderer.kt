@@ -88,6 +88,11 @@ object EffectRenderer {
             EffectType.GRADIENT_RAMP -> mutableListOf(
                 EffectParam("startColor", "Start Color", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.BLACK),
                 EffectParam("endColor", "End Color", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.WHITE),
+                EffectParam("startX", "Start of Ramp X %", 50f, -50f, 150f, 50f),
+                EffectParam("startY", "Start of Ramp Y %", 0f, -50f, 150f, 0f),
+                EffectParam("endX", "End of Ramp X %", 50f, -50f, 150f, 50f),
+                EffectParam("endY", "End of Ramp Y %", 100f, -50f, 150f, 100f),
+                EffectParam("rampShape", "Ramp Shape", 0f, 0f, 1f, 0f, ParamType.OPTION, options = listOf("Linear", "Radial"), selectedOption = 0),
                 EffectParam("opacity", "Opacity", 100f, 0f, 100f, 100f)
             )
             EffectType.CHECKERBOARD -> mutableListOf(
@@ -187,6 +192,19 @@ object EffectRenderer {
                 EffectParam("shadows", "Shadows", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.BLACK),
                 EffectParam("blend", "Blend", 100f, 0f, 100f, 100f)
             )
+            EffectType.BRIGHTNESS_CONTRAST -> mutableListOf(
+                EffectParam("brightness", "Brightness", 0f, -100f, 100f, 0f),
+                EffectParam("contrast", "Contrast", 0f, -100f, 100f, 0f)
+            )
+            EffectType.CC_LIGHT_SWEEP -> mutableListOf(
+                EffectParam("centerX", "Center X %", 50f, -50f, 150f, 50f),
+                EffectParam("centerY", "Center Y %", 50f, -50f, 150f, 50f),
+                EffectParam("direction", "Direction", 0f, -360f, 360f, 0f, ParamType.ANGLE),
+                EffectParam("width", "Width", 80f, 0f, 400f, 80f),
+                EffectParam("intensity", "Sweep Intensity", 20f, 0f, 100f, 20f),
+                EffectParam("color", "Light Color", 0f, 0f, 0f, 0f, ParamType.COLOR, colorValue = Color.WHITE),
+                EffectParam("shape", "Shape", 0f, 0f, 2f, 0f, ParamType.OPTION, options = listOf("Smooth", "Linear", "Cone"), selectedOption = 0)
+            )
         }
     }
 
@@ -235,7 +253,14 @@ object EffectRenderer {
             EffectType.PARTICLE -> particleOverlay(src, pf(fx, "density", 50f), pf(fx, "speed", 50f), pf(fx, "size", 4f), timeMs)
             EffectType.LENS_FLARE -> lensFlare(src, pf(fx, "brightness", 100f), pf(fx, "x", 70f) / 100f, pf(fx, "y", 30f) / 100f)
             EffectType.FILL -> fill(src, pc(fx, "color", Color.RED), pf(fx, "opacity", 100f))
-            EffectType.GRADIENT_RAMP -> gradientRamp(src, pc(fx, "startColor", Color.BLACK), pc(fx, "endColor", Color.WHITE), pf(fx, "opacity", 100f))
+            EffectType.GRADIENT_RAMP -> gradientRamp(
+                src,
+                pc(fx, "startColor", Color.BLACK), pc(fx, "endColor", Color.WHITE),
+                pf(fx, "opacity", 100f),
+                pf(fx, "startX", 50f), pf(fx, "startY", 0f),
+                pf(fx, "endX", 50f), pf(fx, "endY", 100f),
+                (fx.params.find { it.name == "rampShape" }?.selectedOption ?: 0) == 1
+            )
             EffectType.CHECKERBOARD -> checkerboard(src, pf(fx, "size", 32f), pf(fx, "opacity", 100f))
             EffectType.CHROMATIC_ABERRATION -> chromaticAberration(src, pf(fx, "amount", 8f))
             EffectType.GLITCH -> glitch(src, pf(fx, "amount", 30f), pf(fx, "speed", 50f), timeMs)
@@ -252,6 +277,14 @@ object EffectRenderer {
             EffectType.MOTION_BLUR_EFFECT -> directionalBlur(src, pf(fx, "distance", 20f), pf(fx, "angle", 0f))
             EffectType.INVERT -> invert(src, pf(fx, "amount", 100f))
             EffectType.TRITONE -> tritone(src, pc(fx, "highlights", Color.WHITE), pc(fx, "midtones", Color.GRAY), pc(fx, "shadows", Color.BLACK), pf(fx, "blend", 100f))
+            EffectType.BRIGHTNESS_CONTRAST -> colorCorrection(src, pf(fx, "brightness", 0f), pf(fx, "contrast", 0f), 0f)
+            EffectType.CC_LIGHT_SWEEP -> lightSweep(
+                src,
+                pf(fx, "centerX", 50f), pf(fx, "centerY", 50f),
+                pf(fx, "direction", 0f), pf(fx, "width", 80f), pf(fx, "intensity", 20f),
+                pc(fx, "color", Color.WHITE),
+                fx.params.find { it.name == "shape" }?.selectedOption ?: 0
+            )
         }
     }
 
@@ -699,14 +732,79 @@ object EffectRenderer {
         return out
     }
 
-    private fun gradientRamp(src: Bitmap, start: Int, end: Int, opacity: Float): Bitmap {
+    private fun gradientRamp(
+        src: Bitmap, start: Int, end: Int, opacity: Float,
+        startXp: Float, startYp: Float, endXp: Float, endYp: Float, radial: Boolean
+    ): Bitmap {
         val out = src.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(out)
+        val w = src.width.toFloat()
+        val h = src.height.toFloat()
+        val sx = startXp / 100f * w
+        val sy = startYp / 100f * h
+        val ex = endXp / 100f * w
+        val ey = endYp / 100f * h
+        val shader: Shader = if (radial) {
+            val radius = max(1f, kotlin.math.sqrt((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy)))
+            RadialGradient(sx, sy, radius, start, end, Shader.TileMode.CLAMP)
+        } else {
+            LinearGradient(sx, sy, ex, ey, start, end, Shader.TileMode.CLAMP)
+        }
         val p = Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, src.height.toFloat(), start, end, Shader.TileMode.CLAMP)
+            this.shader = shader
             alpha = (opacity.coerceIn(0f, 100f) / 100f * 255).toInt()
         }
-        c.drawRect(0f, 0f, src.width.toFloat(), src.height.toFloat(), p)
+        c.drawRect(0f, 0f, w, h, p)
+        return out
+    }
+
+    private fun lightSweep(
+        src: Bitmap, centerXp: Float, centerYp: Float, directionDeg: Float,
+        width: Float, intensity: Float, color: Int, shape: Int
+    ): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w <= 0 || h <= 0) return src
+        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(w * h)
+        out.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        // Sweep band: line through (cx,cy) with direction; distance along the perpendicular
+        val cx = centerXp / 100f * w
+        val cy = centerYp / 100f * h
+        val ang = Math.toRadians(directionDeg.toDouble())
+        // direction vector along the sweep axis (light falls perpendicular to travel)
+        val dx = kotlin.math.sin(ang).toFloat()
+        val dy = -kotlin.math.cos(ang).toFloat()
+        val halfWidth = max(1f, width / 2f)
+        val inten = (intensity / 100f).coerceIn(0f, 1f) * 2f
+        val lr = Color.red(color) / 255f
+        val lg = Color.green(color) / 255f
+        val lb = Color.blue(color) / 255f
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val i = y * w + x
+                val p = pixels[i]
+                val a = Color.alpha(p)
+                if (a == 0) continue
+                // signed distance from sweep center line (perpendicular to direction)
+                val dist = (x - cx) * dy - (y - cy) * dx
+                val t = (kotlin.math.abs(dist) / halfWidth).coerceIn(0f, 1f)
+                val falloff = when (shape) {
+                    1 -> 1f - t                                   // Linear
+                    2 -> (1f - t) * (1f - t)                       // Cone
+                    else -> 0.5f * (1f + kotlin.math.cos(Math.PI * t).toFloat()) // Smooth
+                }
+                if (falloff <= 0.003f) continue
+                val add = falloff * inten
+                val nr = (Color.red(p) / 255f * (1f - add * 0.35f) + lr * add).coerceIn(0f, 1f)
+                val ng = (Color.green(p) / 255f * (1f - add * 0.35f) + lg * add).coerceIn(0f, 1f)
+                val nb = (Color.blue(p) / 255f * (1f - add * 0.35f) + lb * add).coerceIn(0f, 1f)
+                pixels[i] = Color.argb(a, (nr * 255).toInt(), (ng * 255).toInt(), (nb * 255).toInt())
+            }
+        }
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
         return out
     }
 

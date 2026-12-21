@@ -255,6 +255,21 @@
             android:orientation="vertical"
             android:padding="4dp">
 
+            <!-- Composition tabs (like AE comp viewer tabs) -->
+            <HorizontalScrollView
+                android:id="@+id/compTabsScroll"
+                android:layout_width="match_parent"
+                android:layout_height="26dp"
+                android:scrollbars="none"
+                android:background="#1B1B1B">
+                <LinearLayout
+                    android:id="@+id/compTabsContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical" />
+            </HorizontalScrollView>
+
             <FrameLayout
                 android:id="@+id/previewContainer"
                 android:layout_width="match_parent"
@@ -337,6 +352,29 @@
                 android:paddingEnd="6dp">
 
                 <ImageButton android:id="@+id/btnFit" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Fit" android:src="@drawable/ic_fit" />
+                <TextView
+                    android:id="@+id/btnGrid"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_button_dark"
+                    android:gravity="center"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp"
+                    android:text="Grid"
+                    android:textColor="@color/ae_text_secondary"
+                    android:textSize="10sp" />
+                <TextView
+                    android:id="@+id/btnTransparency"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="3dp"
+                    android:background="@drawable/bg_button_dark"
+                    android:gravity="center"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp"
+                    android:text="Alpha"
+                    android:textColor="@color/ae_text_secondary"
+                    android:textSize="10sp" />
                 <ImageButton android:id="@+id/btnCut" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Cut" android:src="@drawable/ic_cut" />
                 <ImageButton android:id="@+id/btnCopy" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Copy" android:src="@drawable/ic_copy" />
                 <ImageButton android:id="@+id/btnPaste" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:contentDescription="Paste" android:src="@drawable/ic_paste" />
@@ -557,6 +595,10 @@
 
             <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
 
+            <TextView android:id="@+id/btnTlZoomOut" android:layout_width="24dp" android:layout_height="24dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:text="−" android:textColor="@color/ae_text_secondary" android:textSize="13sp" android:contentDescription="Timeline zoom out" />
+            <TextView android:id="@+id/btnTlZoomIn" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginStart="3dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:text="+" android:textColor="@color/ae_text_secondary" android:textSize="13sp" android:contentDescription="Timeline zoom in" />
+            <TextView android:id="@+id/btnTlZoomFit" android:layout_width="wrap_content" android:layout_height="24dp" android:layout_marginStart="3dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Fit" android:textColor="@color/ae_text_secondary" android:textSize="10sp" android:contentDescription="Timeline fit" />
+
             <ImageButton android:id="@+id/btnAddLayer" style="@style/AEToolButton" android:layout_width="28dp" android:layout_height="28dp" android:contentDescription="Add layer" android:src="@drawable/ic_add" />
             <ImageButton android:id="@+id/btnAddKeyframe" style="@style/AEToolButton" android:layout_width="28dp" android:layout_height="28dp" android:contentDescription="Add keyframe" android:src="@drawable/ic_presets" />
             <ImageButton android:id="@+id/btnSplitLayer" style="@style/AEToolButton" android:layout_width="28dp" android:layout_height="28dp" android:contentDescription="Split" android:src="@drawable/ic_split" />
@@ -686,6 +728,7 @@
                     <TextView android:id="@+id/btnEaseIn" android:layout_width="wrap_content" android:layout_height="24dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Ease In" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
                     <TextView android:id="@+id/btnEaseOut" android:layout_width="wrap_content" android:layout_height="24dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Ease Out" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
                     <TextView android:id="@+id/btnEasyEase" android:layout_width="wrap_content" android:layout_height="24dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Easy Ease" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
+                    <TextView android:id="@+id/btnGraphMode" android:layout_width="wrap_content" android:layout_height="24dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="Speed Graph" android:textColor="@color/ae_text_secondary" android:textSize="9sp" />
                 </LinearLayout>
             </LinearLayout>
 

@@ -18,9 +18,11 @@ class CompositionOverlayView @JvmOverloads constructor(
         fun onLayerTransformChanged(layer: Layer)
         fun onLayerTransformCommitted(layer: Layer)
         fun onRequestRender()
-        fun onCreateShape(shapeKind: ShapeKind, centerComp: Vec2)
+        fun onCreateShape(shapeKind: ShapeKind, centerComp: Vec2, sizeComp: Vec2?)
         fun onCreateText(atComp: Vec2)
         fun onAddMaskPoint(compPoint: Vec2)
+        fun onAddMaskPointBezier(compPoint: Vec2, outTangent: Vec2)
+        fun onCreateMaskRect(rect: android.graphics.RectF)
         fun onAddPuppetPin(compPoint: Vec2)
     }
 
@@ -31,6 +33,13 @@ class CompositionOverlayView @JvmOverloads constructor(
     var previewScale: Float = 1f
     var panOffsetX: Float = 0f
     var panOffsetY: Float = 0f
+
+    /** 0 = none, 1 = proportional grid, 2 = title/action-safe guides */
+    var gridMode: Int = 0
+    /** Snap layer positions to comp center/edges while dragging */
+    var snappingEnabled: Boolean = true
+    /** Force shapes to perfect square/circle proportions while drawing */
+    var proportionalShapes: Boolean = false
 
     // The mapping from comp coords to view coords
     var compDrawRect: RectF = RectF()
@@ -61,13 +70,37 @@ class CompositionOverlayView @JvmOverloads constructor(
         strokeWidth = 2f
     }
 
-    private enum class DragMode { NONE, MOVE, SCALE_TL, SCALE_TR, SCALE_BL, SCALE_BR, ROTATE, PAN, ANCHOR }
+    private enum class DragMode { NONE, MOVE, SCALE_TL, SCALE_TR, SCALE_BL, SCALE_BR, ROTATE, PAN, ANCHOR, DRAW_SHAPE, PEN_DRAW }
     private var dragMode = DragMode.NONE
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var dragStartLayerTransform: Transform? = null
     private var dragStartDist = 0f
     private var dragStartAngle = 0f
+
+    // shape / mask drawing state
+    private var drawStartComp: Vec2? = null
+    private var drawCurComp: Vec2? = null
+    private var penDownView: PointF? = null
+    private var penCurView: PointF? = null
+
+    private val drawPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#4FC3F7")
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
+    }
+    private val gridThinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#88FFFFFF")
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+    }
+    private val gridSafePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#88FFCC44")
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+    }
 
     fun setComposition(composition: Composition?) {
         comp = composition
@@ -77,6 +110,28 @@ class CompositionOverlayView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val c = comp ?: return
+
+        // Grid overlays (independent of selection)
+        if (gridMode != 0 && compDrawRect.width() > 0f) {
+            drawGrid(canvas)
+        }
+
+        // Shape / mask draw preview
+        val ds = drawStartComp
+        val dc = drawCurComp
+        if (ds != null && dc != null) {
+            val p1 = compToView(min(ds.x, dc.x), min(ds.y, dc.y))
+            val p2 = compToView(max(ds.x, dc.x), max(ds.y, dc.y))
+            canvas.drawRect(RectF(p1.x, p1.y, p2.x, p2.y), drawPreviewPaint)
+        }
+        val pd = penDownView
+        val pc = penCurView
+        if (pd != null && pc != null) {
+            canvas.drawLine(pd.x, pd.y, pc.x, pc.y, drawPreviewPaint)
+            canvas.drawCircle(pd.x, pd.y, 5f, drawPreviewPaint)
+            canvas.drawCircle(pc.x, pc.y, 4f, drawPreviewPaint)
+        }
+
         val layer = c.layers.find { it.id == selectedLayerId } ?: return
         if (!layer.visible) return
 
@@ -114,6 +169,33 @@ class CompositionOverlayView @JvmOverloads constructor(
         drawMotionPath(canvas, layer)
     }
 
+    private fun drawGrid(canvas: Canvas) {
+        val r = compDrawRect
+        if (gridMode == 1) {
+            // Proportional grid: 3x3 thirds + center cross (symmetry check like AE)
+            for (i in 1..2) {
+                val x = r.left + r.width() * i / 3f
+                val y = r.top + r.height() * i / 3f
+                canvas.drawLine(x, r.top, x, r.bottom, gridThinPaint)
+                canvas.drawLine(r.left, y, r.right, y, gridThinPaint)
+            }
+            canvas.drawLine((r.left + r.right) / 2f, r.top, (r.left + r.right) / 2f, r.bottom, gridSafePaint)
+            canvas.drawLine(r.left, (r.top + r.bottom) / 2f, r.right, (r.top + r.bottom) / 2f, gridSafePaint)
+        } else if (gridMode == 2) {
+            // Title / action safe guides
+            val title = RectF(
+                r.left + r.width() * 0.1f, r.top + r.height() * 0.1f,
+                r.right - r.width() * 0.1f, r.bottom - r.height() * 0.1f
+            )
+            val action = RectF(
+                r.left + r.width() * 0.05f, r.top + r.height() * 0.05f,
+                r.right - r.width() * 0.05f, r.bottom - r.height() * 0.05f
+            )
+            canvas.drawRect(action, gridSafePaint)
+            canvas.drawRect(title, gridThinPaint)
+        }
+    }
+
     private fun drawMotionPath(canvas: Canvas, layer: Layer) {
         val trackX = KeyframeEngine.getTrack(layer, PropertyType.POSITION_X)
         val trackY = KeyframeEngine.getTrack(layer, PropertyType.POSITION_Y)
@@ -146,18 +228,24 @@ class CompositionOverlayView @JvmOverloads constructor(
     private fun getLayerBoundsInView(layer: Layer): RectF? {
         val c = comp ?: return null
         // Estimate layer size
-        val w = when (layer.type) {
-            LayerType.SOLID, LayerType.ADJUSTMENT -> c.width.toFloat()
-            LayerType.TEXT -> (layer.textData?.text?.length ?: 4) * (layer.textData?.fontSize ?: 72f) * 0.6f
-            LayerType.SHAPE -> c.width * 0.4f
-            LayerType.AUDIO -> c.width * 0.6f
+        val shapeW = layer.shapeData?.width ?: 0f
+        val shapeH = layer.shapeData?.height ?: 0f
+        val w = when {
+            layer.type == LayerType.SOLID || layer.type == LayerType.ADJUSTMENT -> c.width.toFloat()
+            layer.type == LayerType.SHAPE && shapeW > 1f -> shapeW
+            layer.type == LayerType.TEXT -> (layer.textData?.text?.length ?: 4) * (layer.textData?.fontSize ?: 72f) * 0.6f
+            layer.type == LayerType.SHAPE -> c.width * 0.4f
+            layer.type == LayerType.AUDIO -> c.width * 0.6f
+            layer.sourceCompositionId != null -> c.width.toFloat()
             else -> c.width * 0.5f
         }
-        val h = when (layer.type) {
-            LayerType.SOLID, LayerType.ADJUSTMENT -> c.height.toFloat()
-            LayerType.TEXT -> (layer.textData?.fontSize ?: 72f) * 1.4f
-            LayerType.SHAPE -> c.height * 0.4f
-            LayerType.AUDIO -> 200f
+        val h = when {
+            layer.type == LayerType.SOLID || layer.type == LayerType.ADJUSTMENT -> c.height.toFloat()
+            layer.type == LayerType.SHAPE && shapeH > 1f -> shapeH
+            layer.type == LayerType.TEXT -> (layer.textData?.fontSize ?: 72f) * 1.4f
+            layer.type == LayerType.SHAPE -> c.height * 0.4f
+            layer.type == LayerType.AUDIO -> 200f
+            layer.sourceCompositionId != null -> c.height.toFloat()
             else -> c.height * 0.5f
         }
         val t = KeyframeEngine.evaluateTransform(layer, c.currentTimeMs)
@@ -226,21 +314,20 @@ class CompositionOverlayView @JvmOverloads constructor(
                         return true
                     }
                     ToolType.RECTANGLE, ToolType.ROUNDED_RECTANGLE, ToolType.ELLIPSE, ToolType.POLYGON, ToolType.STAR -> {
+                        // Drag to draw a shape (or a mask when a layer is selected — AE behavior)
                         val p = viewToComp(x, y)
-                        val kind = when (currentTool) {
-                            ToolType.RECTANGLE -> ShapeKind.RECTANGLE
-                            ToolType.ROUNDED_RECTANGLE -> ShapeKind.ROUNDED_RECTANGLE
-                            ToolType.ELLIPSE -> ShapeKind.ELLIPSE
-                            ToolType.POLYGON -> ShapeKind.POLYGON
-                            ToolType.STAR -> ShapeKind.STAR
-                            else -> ShapeKind.RECTANGLE
-                        }
-                        listener?.onCreateShape(kind, Vec2(p.x, p.y))
+                        drawStartComp = Vec2(p.x, p.y)
+                        drawCurComp = Vec2(p.x, p.y)
+                        dragMode = DragMode.DRAW_SHAPE
+                        invalidate()
                         return true
                     }
                     ToolType.PEN, ToolType.ADD_VERTEX -> {
                         val p = viewToComp(x, y)
-                        listener?.onAddMaskPoint(Vec2(p.x, p.y))
+                        penDownView = PointF(x, y)
+                        penCurView = PointF(x, y)
+                        dragMode = DragMode.PEN_DRAW
+                        invalidate()
                         return true
                     }
                     ToolType.PUPPET_PIN -> {
@@ -287,6 +374,25 @@ class CompositionOverlayView @JvmOverloads constructor(
                 val dy = y - lastTouchY
                 val layer = c.layers.find { it.id == selectedLayerId }
                 when (dragMode) {
+                    DragMode.DRAW_SHAPE -> {
+                        val p = viewToComp(x, y)
+                        val s = drawStartComp
+                        if (s != null) {
+                            var w = p.x - s.x
+                            var h = p.y - s.y
+                            if (proportionalShapes) {
+                                val m = max(abs(w), abs(h))
+                                w = m * if (w < 0) -1 else 1
+                                h = m * if (h < 0) -1 else 1
+                            }
+                            drawCurComp = Vec2(s.x + w, s.y + h)
+                            invalidate()
+                        }
+                    }
+                    DragMode.PEN_DRAW -> {
+                        penCurView = PointF(x, y)
+                        invalidate()
+                    }
                     DragMode.PAN -> {
                         panOffsetX += dx
                         panOffsetY += dy
@@ -299,11 +405,21 @@ class CompositionOverlayView @JvmOverloads constructor(
                             if (currentTool == ToolType.PAN_BEHIND) {
                                 layer.transform.anchorX += compDx
                                 layer.transform.anchorY += compDy
-                                // keep visual position stable by also moving position
-                                // (simplified - moves anchor; position adjustment omitted for simplicity)
                             } else {
                                 layer.transform.positionX += compDx
                                 layer.transform.positionY += compDy
+                                // Snap to comp center / edges (AE snapping)
+                                if (snappingEnabled) {
+                                    val snapT = c.width * 0.02f
+                                    val cx = c.width / 2f
+                                    val cy = c.height / 2f
+                                    if (abs(layer.transform.positionX - cx) < snapT) layer.transform.positionX = cx
+                                    if (abs(layer.transform.positionY - cy) < snapT) layer.transform.positionY = cy
+                                    if (abs(layer.transform.positionX) < snapT) layer.transform.positionX = 0f
+                                    if (abs(layer.transform.positionY) < snapT) layer.transform.positionY = 0f
+                                    if (abs(layer.transform.positionX - c.width) < snapT) layer.transform.positionX = c.width.toFloat()
+                                    if (abs(layer.transform.positionY - c.height) < snapT) layer.transform.positionY = c.height.toFloat()
+                                }
                                 autoKeyIfNeeded(layer, c.currentTimeMs)
                             }
                             listener?.onLayerTransformChanged(layer)
@@ -347,6 +463,71 @@ class CompositionOverlayView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // Finish shape / mask drawing
+                if (dragMode == DragMode.DRAW_SHAPE) {
+                    val s = drawStartComp
+                    val e = drawCurComp
+                    drawStartComp = null
+                    drawCurComp = null
+                    dragMode = DragMode.NONE
+                    if (s != null && e != null) {
+                        val w = abs(e.x - s.x)
+                        val h = abs(e.y - s.y)
+                        if (w > 4f && h > 4f) {
+                            val rect = android.graphics.RectF(min(s.x, e.x), min(s.y, e.y), max(s.x, e.x), max(s.y, e.y))
+                            val selected = c.layers.find { it.id == selectedLayerId }
+                            if (selected != null) {
+                                // AE: shape tool on a selected layer creates a mask on that layer
+                                listener?.onCreateMaskRect(rect)
+                            } else {
+                                val kind = when (currentTool) {
+                                    ToolType.RECTANGLE -> ShapeKind.RECTANGLE
+                                    ToolType.ROUNDED_RECTANGLE -> ShapeKind.ROUNDED_RECTANGLE
+                                    ToolType.ELLIPSE -> ShapeKind.ELLIPSE
+                                    ToolType.POLYGON -> ShapeKind.POLYGON
+                                    ToolType.STAR -> ShapeKind.STAR
+                                    else -> ShapeKind.RECTANGLE
+                                }
+                                val center = Vec2((rect.left + rect.right) / 2f, (rect.top + rect.bottom) / 2f)
+                                val size = Vec2(rect.width(), rect.height())
+                                listener?.onCreateShape(kind, center, size)
+                            }
+                        } else {
+                            // simple tap: default-sized shape at point
+                            val kind = when (currentTool) {
+                                ToolType.RECTANGLE -> ShapeKind.RECTANGLE
+                                ToolType.ROUNDED_RECTANGLE -> ShapeKind.ROUNDED_RECTANGLE
+                                ToolType.ELLIPSE -> ShapeKind.ELLIPSE
+                                ToolType.POLYGON -> ShapeKind.POLYGON
+                                ToolType.STAR -> ShapeKind.STAR
+                                else -> ShapeKind.RECTANGLE
+                            }
+                            listener?.onCreateShape(kind, Vec2(s.x, s.y), null)
+                        }
+                    }
+                    invalidate()
+                    return true
+                }
+                if (dragMode == DragMode.PEN_DRAW) {
+                    val pd = penDownView
+                    val pc = penCurView
+                    penDownView = null
+                    penCurView = null
+                    dragMode = DragMode.NONE
+                    if (pd != null) {
+                        val p = viewToComp(pd.x, pd.y)
+                        val dragDist = if (pc != null) hypot((pc.x - pd.x).toDouble(), (pc.y - pd.y).toDouble()).toFloat() else 0f
+                        if (pc != null && dragDist > 8f) {
+                            // bezier: drag sets the outgoing tangent handle
+                            val t = viewToComp(pc.x, pc.y)
+                            listener?.onAddMaskPointBezier(Vec2(p.x, p.y), Vec2(t.x - p.x, t.y - p.y))
+                        } else {
+                            listener?.onAddMaskPoint(Vec2(p.x, p.y))
+                        }
+                    }
+                    invalidate()
+                    return true
+                }
                 val layer = c.layers.find { it.id == selectedLayerId }
                 if (layer != null && dragMode != DragMode.NONE && dragMode != DragMode.PAN) {
                     listener?.onLayerTransformCommitted(layer)

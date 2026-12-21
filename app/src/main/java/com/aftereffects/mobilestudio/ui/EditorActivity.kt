@@ -35,7 +35,7 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListener, TimelineView.TimelineListener {
+class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListener, TimelineView.TimelineListener, GraphEditorView.GraphListener {
 
     private lateinit var previewImage: ImageView
     private var lastRenderedBitmap: android.graphics.Bitmap? = null
@@ -72,8 +72,12 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     private val maxUndo = 40
 
     private var selectedLayerId: String? = null
+    private val selectedLayerIds = mutableSetOf<String>()
     private var copiedLayer: Layer? = null
     private var zoomLevel = 1.0f
+    private lateinit var compTabsContainer: LinearLayout
+    private var lastLayerRowTapAt = 0L
+    private var lastLayerRowTapId = ""
 
     private var importType: String = "image" // image, video, audio, model
     private var projectFilePath: String? = null
@@ -115,8 +119,14 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             if (!isPlaying) return
             val frameMs = comp.frameDurationMs()
             comp.currentTimeMs += frameMs
-            if (comp.currentTimeMs >= comp.durationMs) {
-                comp.currentTimeMs = 0L
+            // Loop inside the work area when it is enabled and not full-length (AE behavior)
+            val waStart = comp.workAreaStartMs
+            val waEnd = comp.workAreaEndMs.coerceAtMost(comp.durationMs)
+            val waActive = comp.loopWorkArea && (waStart > 0L || waEnd < comp.durationMs) && waEnd > waStart
+            if (waActive && comp.currentTimeMs >= waEnd) {
+                comp.currentTimeMs = waStart
+            } else if (comp.currentTimeMs >= comp.durationMs) {
+                comp.currentTimeMs = waStart
             }
             updateTimecode()
             timelineView.invalidate()
@@ -138,6 +148,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         setContentView(R.layout.activity_editor)
 
         renderEngine = RenderEngine(this)
+        renderEngine.compResolver = { id -> if (this::project.isInitialized) project.compositions.find { it.id == id } else null }
 
         previewImage = findViewById(R.id.previewImage)
         val eyedropperListener = View.OnTouchListener { v, event ->
@@ -230,6 +241,8 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
 
         overlayView.listener = this
         timelineView.listener = this
+        graphEditorView.listener = this
+        compTabsContainer = findViewById(R.id.compTabsContainer)
 
         loadOrCreateProject()
         setupTopBar()
@@ -309,7 +322,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             name = "Comp 1",
             width = w,
             height = h,
-            fps = fps,
+            fps = fps.toFloat(),
             durationMs = durationSec * 1000L,
             backgroundColor = bg,
             workAreaEndMs = durationSec * 1000L
@@ -411,7 +424,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
                 comp.width = 1080; comp.height = 1920; comp.name = "Story"
             }
             "cinematic" -> {
-                comp.width = 1920; comp.height = 1080; comp.fps = 24; comp.name = "Cinematic"
+                comp.width = 1920; comp.height = 1080; comp.fps = 23.976f; comp.name = "Cinematic"
             }
             "logo_reveal" -> {
                 comp.width = 1920; comp.height = 1080; comp.name = "Logo Reveal"
@@ -450,7 +463,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         findViewById<View>(R.id.btnExport).setOnClickListener { showExportDialog() }
         findViewById<View>(R.id.btnMore).setOnClickListener { showMoreMenu() }
 
-        findViewById<TextView>(R.id.btnResolution).setOnClickListener { showResolutionMenu() }
+        findViewById<TextView>(R.id.btnResolution).setOnClickListener { showCompSettingsDialog(newComp = false) }
         findViewById<TextView>(R.id.btnFps).setOnClickListener { showFpsMenu() }
     }
 
@@ -527,6 +540,8 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         findViewById<View>(R.id.btnDelete).setOnClickListener { deleteSelectedLayer() }
         findViewById<View>(R.id.btnSnapshot).setOnClickListener { exportSnapshot() }
         findViewById<View>(R.id.btnFullscreen).setOnClickListener { toggleFullscreenPreview() }
+        findViewById<View>(R.id.btnGrid).setOnClickListener { cycleGridMode() }
+        findViewById<View>(R.id.btnTransparency).setOnClickListener { toggleTransparencyGrid() }
 
         previewImage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateCompDrawRect()
@@ -559,12 +574,37 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         findViewById<View>(R.id.btnTimelineTab).setOnClickListener { showTimelineTab() }
         findViewById<View>(R.id.btnGraphTab).setOnClickListener { showGraphTab() }
         findViewById<View>(R.id.btnMotionPathTab).setOnClickListener { showMotionPathTab() }
+        findViewById<View>(R.id.btnTlZoomIn).setOnClickListener { timelineView.zoomIn() }
+        findViewById<View>(R.id.btnTlZoomOut).setOnClickListener { timelineView.zoomOut() }
+        findViewById<View>(R.id.btnTlZoomFit).setOnClickListener { timelineView.fitToComp() }
     }
 
     private fun setupGraphControls() {
         findViewById<View>(R.id.btnEaseIn).setOnClickListener { applyEasing(EasingType.EASE_IN) }
         findViewById<View>(R.id.btnEaseOut).setOnClickListener { applyEasing(EasingType.EASE_OUT) }
         findViewById<View>(R.id.btnEasyEase).setOnClickListener { applyEasing(EasingType.EASE_IN_OUT) }
+        findViewById<TextView>(R.id.btnGraphMode).setOnClickListener { v ->
+            graphEditorView.speedMode = !graphEditorView.speedMode
+            (v as? TextView)?.text = if (graphEditorView.speedMode) "Value Graph" else "Speed Graph"
+            graphEditorView.invalidate()
+        }
+    }
+
+    private fun cycleGridMode() {
+        overlayView.gridMode = (overlayView.gridMode + 1) % 3
+        val btn = findViewById<TextView>(R.id.btnGrid)
+        btn.text = when (overlayView.gridMode) {
+            1 -> "Grid: 3rds"
+            2 -> "Grid: Safe"
+            else -> "Grid"
+        }
+        overlayView.invalidate()
+    }
+
+    private fun toggleTransparencyGrid() {
+        comp.showTransparencyGrid = !comp.showTransparencyGrid
+        findViewById<TextView>(R.id.btnTransparency).text = if (comp.showTransparencyGrid) "Alpha ✓" else "Alpha"
+        requestRender()
     }
 
     // ------------------ Tool handling ------------------
@@ -647,8 +687,12 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             ToolType.HAND -> Toast.makeText(this, "Hand Tool: drag to pan preview", Toast.LENGTH_SHORT).show()
             ToolType.ZOOM -> Toast.makeText(this, "Zoom Tool: tap preview to zoom in (long-press Fit to reset)", Toast.LENGTH_SHORT).show()
             ToolType.PEN -> {
-                ensureMaskOnSelected()
-                Toast.makeText(this, "Pen Tool: tap on preview to add mask points", Toast.LENGTH_SHORT).show()
+                if (getSelectedLayer() != null) {
+                    ensureMaskOnSelected()
+                    Toast.makeText(this, "Pen Tool: tap to add mask points, drag for curves", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Pen Tool: tap to draw a path shape, drag for curves", Toast.LENGTH_SHORT).show()
+                }
             }
             ToolType.ADD_VERTEX -> Toast.makeText(this, "Add Vertex: tap on mask path area to add a point", Toast.LENGTH_SHORT).show()
             ToolType.DELETE_VERTEX -> deleteLastMaskVertex()
@@ -685,7 +729,8 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         updateCameraViewLabel()
         previewCompName.text = comp.name
         findViewById<TextView>(R.id.btnResolution).text = "${comp.height}P"
-        findViewById<TextView>(R.id.btnFps).text = "${comp.fps} FPS"
+        findViewById<TextView>(R.id.btnFps).text = "${comp.fpsLabel()} FPS"
+        rebuildCompTabs()
         updateTimecode()
         rebuildLayerList()
         updateCompDrawRect()
@@ -753,7 +798,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         val h = totalSec / 3600
         val m = (totalSec % 3600) / 60
         val s = totalSec % 60
-        val frames = ((ms % 1000) * comp.fps / 1000)
+        val frames = ((ms % 1000) * comp.fps / 1000f).toInt()
         timecodeText.text = String.format("%02d:%02d:%02d:%02d", h, m, s, frames)
         previewInfo.text = "${(zoomLevel * 100).roundToInt()}%  ${comp.width}x${comp.height}"
     }
@@ -876,6 +921,19 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             row.addView(lock)
 
             row.setOnClickListener {
+                val now = System.currentTimeMillis()
+                if (lastLayerRowTapId == layer.id && now - lastLayerRowTapAt < 320) {
+                    // double-tap: open pre-comp contents (like AE double-click)
+                    lastLayerRowTapAt = 0
+                    if (layer.sourceCompositionId != null) {
+                        openPrecomp(layer)
+                    } else {
+                        showLayerOptions(layer)
+                    }
+                    return@setOnClickListener
+                }
+                lastLayerRowTapAt = now
+                lastLayerRowTapId = layer.id
                 selectedLayerId = layer.id
                 overlayView.selectedLayerId = layer.id
                 rebuildLayerList()
@@ -913,22 +971,97 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             return
         }
 
-        val items = arrayOf("Rename", "Duplicate", "Delete", "Split at playhead", "Bring to Front", "Send to Back", "Pre-compose (merge name)", "Toggle 3D Layer", "Toggle Motion Blur")
+        val items = if (layer.sourceCompositionId != null) {
+            arrayOf(
+                "Rename", "Duplicate", "Delete", "Split at playhead", "Bring to Front", "Send to Back",
+                "Open Pre-composition", "Dissolve Pre-composition", "Pre-compose…", "Track Matte…",
+                "Align to Comp Center", "Toggle 3D Layer", "Toggle Motion Blur"
+            )
+        } else {
+            arrayOf(
+                "Rename", "Duplicate", "Delete", "Split at playhead", "Bring to Front", "Send to Back",
+                "Pre-compose…", "Track Matte…", "Align to Comp Center", "Toggle 3D Layer", "Toggle Motion Blur"
+            )
+        }
         AlertDialog.Builder(this)
             .setTitle(layer.name)
             .setItems(items) { _, which ->
-                when (which) {
-                    0 -> renameLayer(layer)
-                    1 -> { duplicateLayer(layer) }
-                    2 -> { pushUndo(); comp.layers.removeAll { it.id == layer.id }; if (selectedLayerId == layer.id) selectedLayerId = null; refreshAll() }
-                    3 -> splitLayer(layer)
-                    4 -> { pushUndo(); comp.layers.remove(layer); comp.layers.add(0, layer); refreshAll() }
-                    5 -> { pushUndo(); comp.layers.remove(layer); comp.layers.add(layer); refreshAll() }
-                    6 -> precomposeLayer(layer)
-                    7 -> { pushUndo(); layer.is3d = !layer.is3d; refreshAll(); Toast.makeText(this, if (layer.is3d) "3D layer enabled" else "3D layer disabled", Toast.LENGTH_SHORT).show() }
-                    8 -> { pushUndo(); layer.motionBlur = !layer.motionBlur; refreshAll(); Toast.makeText(this, if (layer.motionBlur) "Motion blur on" else "Motion blur off", Toast.LENGTH_SHORT).show() }
+                fun act(idx: Int) {
+                    when (idx) {
+                        0 -> renameLayer(layer)
+                        1 -> { duplicateLayer(layer) }
+                        2 -> { pushUndo(); comp.layers.removeAll { it.id == layer.id }; if (selectedLayerId == layer.id) selectedLayerId = null; refreshAll() }
+                        3 -> splitLayer(layer)
+                        4 -> { pushUndo(); comp.layers.remove(layer); comp.layers.add(0, layer); refreshAll() }
+                        5 -> { pushUndo(); comp.layers.remove(layer); comp.layers.add(layer); refreshAll() }
+                        6 -> showPrecomposeDialog(listOf(layer))
+                        7 -> showTrackMatteDialog(layer)
+                        8 -> { pushUndo(); alignLayer(layer, "hcenter"); alignLayer(layer, "vcenter"); requestRender(); refreshPropertiesPanel() }
+                        9 -> { pushUndo(); layer.is3d = !layer.is3d; refreshAll(); Toast.makeText(this, if (layer.is3d) "3D layer enabled" else "3D layer disabled", Toast.LENGTH_SHORT).show() }
+                        10 -> { pushUndo(); layer.motionBlur = !layer.motionBlur; refreshAll(); Toast.makeText(this, if (layer.motionBlur) "Motion blur on" else "Motion blur off", Toast.LENGTH_SHORT).show() }
+                    }
+                }
+                if (layer.sourceCompositionId != null) {
+                    when (which) {
+                        6 -> openPrecomp(layer)
+                        7 -> decomposePrecomp(layer)
+                        8 -> showPrecomposeDialog(listOf(layer))
+                        9 -> showTrackMatteDialog(layer)
+                        10 -> { pushUndo(); alignLayer(layer, "hcenter"); alignLayer(layer, "vcenter"); requestRender(); refreshPropertiesPanel() }
+                        11 -> { pushUndo(); layer.is3d = !layer.is3d; refreshAll(); Toast.makeText(this, if (layer.is3d) "3D layer enabled" else "3D layer disabled", Toast.LENGTH_SHORT).show() }
+                        12 -> { pushUndo(); layer.motionBlur = !layer.motionBlur; refreshAll(); Toast.makeText(this, if (layer.motionBlur) "Motion blur on" else "Motion blur off", Toast.LENGTH_SHORT).show() }
+                        else -> act(which)
+                    }
+                } else {
+                    act(which)
                 }
             }
+            .show()
+    }
+
+    // ------------------ Track matte ------------------
+
+    private fun showTrackMatteDialog(layer: Layer) {
+        val types = TrackMatteType.values()
+        val typeNames = arrayOf("None", "Alpha Matte", "Alpha Inverted", "Luma Matte", "Luma Inverted")
+        val candidates = comp.layers.filter { it.id != layer.id }
+        val sourceNames = arrayOf("Layer above (auto)") + candidates.map { it.name }.toTypedArray()
+        var typeSel = types.indexOf(layer.trackMatteType).coerceAtLeast(0)
+        var srcSel = if (layer.trackMatteLayerId == null) 0 else (candidates.indexOfFirst { it.id == layer.trackMatteLayerId } + 1).coerceAtLeast(0)
+
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        container.addView(TextView(this).apply { text = "Matte type"; setTextColor(Color.LTGRAY) })
+        val typeSpinner = Spinner(this)
+        typeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, typeNames).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        typeSpinner.setSelection(typeSel)
+        container.addView(typeSpinner)
+        container.addView(TextView(this).apply { text = "Matte source layer"; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, 0) })
+        val srcSpinner = Spinner(this)
+        srcSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, sourceNames).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        srcSpinner.setSelection(srcSel)
+        container.addView(srcSpinner)
+
+        AlertDialog.Builder(this)
+            .setTitle("Track Matte — ${layer.name}")
+            .setView(container)
+            .setPositiveButton("Apply") { _, _ ->
+                pushUndo()
+                typeSel = typeSpinner.selectedItemPosition
+                srcSel = srcSpinner.selectedItemPosition
+                layer.trackMatteType = types[typeSel]
+                layer.trackMatteLayerId = when {
+                    typeSel == 0 -> null
+                    srcSel == 0 -> comp.layers.getOrNull(comp.layers.indexOf(layer) - 1)?.id
+                    else -> candidates.getOrNull(srcSel - 1)?.id
+                }
+                requestRender()
+                refreshPropertiesPanel()
+                rebuildLayerList()
+                Toast.makeText(this, if (typeSel == 0) "Track matte cleared" else "Track matte applied — the matte source layer is hidden from output", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -1181,12 +1314,134 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     }
 
     private fun precomposeLayer(layer: Layer) {
+        showPrecomposeDialog(listOf(layer))
+    }
+
+    /** Real pre-compose: selected layers move into a new nested composition (live-editable). */
+    private fun showPrecomposeDialog(hintLayers: List<Layer>) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val nameInput = EditText(this).apply {
+            setText("Pre-comp ${project.compositions.size + 1}")
+            setTextColor(Color.WHITE)
+            hint = "Composition name"
+        }
+        container.addView(TextView(this).apply { text = "New composition name"; setTextColor(Color.LTGRAY) })
+        container.addView(nameInput)
+        container.addView(TextView(this).apply {
+            text = "Select layers to move into the new composition\n(all attributes move with them):"
+            setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, dp(4))
+        })
+        val boxes = mutableListOf<Pair<Layer, CheckBox>>()
+        for (l in comp.layers) {
+            val cb = CheckBox(this).apply {
+                text = "${l.name}  (${l.type.name.lowercase().replace('_', ' ')})"
+                isChecked = hintLayers.any { it.id == l.id }
+                setTextColor(Color.parseColor("#DDDDDD"))
+            }
+            boxes.add(l to cb)
+            container.addView(cb)
+        }
+        val scroll = ScrollView(this).apply { addView(container) }
+        AlertDialog.Builder(this)
+            .setTitle("Pre-compose")
+            .setView(scroll)
+            .setPositiveButton("OK") { _, _ ->
+                val chosen = boxes.filter { it.second.isChecked }.map { it.first }
+                if (chosen.isEmpty()) {
+                    Toast.makeText(this, "No layers selected", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                precomposeLayers(chosen, nameInput.text.toString().ifBlank { "Pre-comp" })
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun precomposeLayers(layers: List<Layer>, name: String) {
+        if (layers.isEmpty()) return
         pushUndo()
-        layer.name = "Pre-comp: ${layer.name}"
-        // Simple pre-compose representation: mark as collapsed group by renaming and keeping it intact.
-        // (Full nested comp support would require comp references; this keeps the project functional.)
-        Toast.makeText(this, "Pre-composed as '${layer.name}'", Toast.LENGTH_SHORT).show()
+        // Comp-time span of the included layers
+        val minStart = layers.minOf { it.startTimeMs }
+        val maxEnd = layers.maxOf { it.startTimeMs + (it.outPointMs - it.inPointMs) }
+        val subDuration = (maxEnd - minStart).coerceAtLeast(comp.frameDurationMs())
+
+        val sub = Composition(
+            name = name,
+            width = comp.width,
+            height = comp.height,
+            fps = comp.fps,
+            durationMs = subDuration,
+            backgroundColor = Color.TRANSPARENT,
+            workAreaStartMs = 0L,
+            workAreaEndMs = subDuration
+        )
+        // Move layers into the sub-comp, shifting all time fields equally so output stays identical
+        for (l in layers) {
+            comp.layers.remove(l)
+            l.startTimeMs -= minStart
+            l.inPointMs -= minStart
+            l.outPointMs -= minStart
+            sub.layers.add(l)
+        }
+        // Pre-comp layer replaces them in the parent
+        val preLayer = Layer(
+            name = name,
+            type = LayerType.SOLID,
+            sourceCompositionId = sub.id,
+            startTimeMs = minStart,
+            inPointMs = minStart,
+            outPointMs = maxEnd,
+            durationMs = subDuration,
+            labelColor = Color.parseColor("#26C6DA")
+        )
+        preLayer.transform.positionX = comp.width / 2f
+        preLayer.transform.positionY = comp.height / 2f
+        comp.layers.add(0, preLayer)
+        project.compositions.add(sub)
+
+        selectedLayerId = preLayer.id
+        selectedLayerIds.clear()
         refreshAll()
+        Toast.makeText(this, "Pre-composed ${layers.size} layer(s) into '$name' — double-tap to edit inside", Toast.LENGTH_LONG).show()
+    }
+
+    private fun openPrecomp(layer: Layer) {
+        val id = layer.sourceCompositionId ?: return
+        val sub = project.compositions.find { it.id == id } ?: run {
+            Toast.makeText(this, "Pre-comp not found", Toast.LENGTH_SHORT).show()
+            return
+        }
+        switchComp(sub.id)
+        Toast.makeText(this, "Editing '${sub.name}' — tap a comp tab to go back", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Un-pre-compose: move sub-comp layers back into the parent (inverse of precompose). */
+    private fun decomposePrecomp(layer: Layer) {
+        val id = layer.sourceCompositionId ?: return
+        val sub = project.compositions.find { it.id == id } ?: return
+        // If other layers still reference this comp, copy the contents instead of moving them
+        val otherRefs = project.compositions.sumOf { c -> c.layers.count { it.id != layer.id && it.sourceCompositionId == id } }
+        pushUndo()
+        val offset = layer.startTimeMs
+        for (l in sub.layers) {
+            val out = if (otherRefs > 0) {
+                com.google.gson.Gson().fromJson(com.google.gson.Gson().toJson(l), Layer::class.java).also { it.id = UUID.randomUUID().toString() }
+            } else l
+            out.startTimeMs += offset
+            out.inPointMs += offset
+            out.outPointMs += offset
+            comp.layers.add(0, out)
+        }
+        comp.layers.remove(layer)
+        if (otherRefs == 0) {
+            project.compositions.remove(sub)
+        }
+        if (project.activeCompositionId == sub.id) project.activeCompositionId = comp.id
+        selectedLayerId = null
+        refreshAll()
+        Toast.makeText(this, "Pre-comp dissolved", Toast.LENGTH_SHORT).show()
     }
 
     // ------------------ Add layer / import ------------------
@@ -1217,21 +1472,63 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     }
 
     private fun addSolidLayer() {
-        pushUndo()
-        val layer = Layer(
-            name = "Solid ${comp.layers.size + 1}",
-            type = LayerType.SOLID,
-            solidColor = Color.parseColor("#3A3A3A"),
-            startTimeMs = 0L,
-            inPointMs = 0L,
-            outPointMs = comp.durationMs,
-            durationMs = comp.durationMs,
-            labelColor = Color.parseColor("#78909C")
-        )
-        centerLayer(layer)
-        comp.layers.add(0, layer)
-        selectedLayerId = layer.id
-        refreshAll()
+        // New Solid dialog: name + color + size (defaults to comp size)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val nameInput = EditText(this).apply { setText("Background"); setTextColor(Color.WHITE) }
+        container.addView(TextView(this).apply { text = "Name"; setTextColor(Color.LTGRAY) })
+        container.addView(nameInput)
+        container.addView(TextView(this).apply { text = "Width x Height (0 = comp size)"; setTextColor(Color.LTGRAY); setPadding(0, dp(8), 0, 0) })
+        val whRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val wInput = EditText(this).apply { setText(comp.width.toString()); setTextColor(Color.WHITE); inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        val hInput = EditText(this).apply { setText(comp.height.toString()); setTextColor(Color.WHITE); inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        whRow.addView(wInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        whRow.addView(TextView(this).apply { text = " x "; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER })
+        whRow.addView(hInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        container.addView(whRow)
+        container.addView(TextView(this).apply { text = "Color"; setTextColor(Color.LTGRAY); setPadding(0, dp(8), 0, 0) })
+        val palette = listOf("#FFFFFF", "#000000", "#3A3A3A", "#1A1A2E", "#7C4DFF", "#4FC3F7", "#66BB6A", "#EF5350", "#FF9800", "#FDD835")
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        var picked = "#3A3A3A"
+        for (hex in palette) {
+            val v = View(this).apply {
+                setBackgroundColor(Color.parseColor(hex))
+                alpha = if (hex == picked) 1f else 0.55f
+                setOnClickListener {
+                    picked = hex
+                    for (i in 0 until colorRow.childCount) colorRow.getChildAt(i).alpha = 0.55f
+                    alpha = 1f
+                }
+            }
+            val lp = LinearLayout.LayoutParams(dp(28), dp(28))
+            lp.marginEnd = dp(4)
+            colorRow.addView(v, lp)
+        }
+        container.addView(colorRow)
+
+        AlertDialog.Builder(this)
+            .setTitle("New Solid")
+            .setView(container)
+            .setPositiveButton("Create") { _, _ ->
+                pushUndo()
+                val layer = Layer(
+                    name = nameInput.text.toString().ifBlank { "Solid" },
+                    type = LayerType.SOLID,
+                    solidColor = Color.parseColor(picked),
+                    startTimeMs = 0L,
+                    inPointMs = 0L,
+                    outPointMs = comp.durationMs,
+                    durationMs = comp.durationMs,
+                    labelColor = Color.parseColor("#78909C")
+                )
+                centerLayer(layer)
+                comp.layers.add(0, layer)
+                selectedLayerId = layer.id
+                refreshAll()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun addTextLayer(at: Vec2? = null) {
@@ -1271,7 +1568,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             .show()
     }
 
-    private fun addShapeLayer(kind: ShapeKind, at: Vec2? = null) {
+    private fun addShapeLayer(kind: ShapeKind, at: Vec2? = null, size: Vec2? = null) {
         pushUndo()
         val name = when (kind) {
             ShapeKind.RECTANGLE -> "Rectangle"
@@ -1281,10 +1578,15 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             ShapeKind.STAR -> "Star"
             ShapeKind.PATH -> "Path"
         }
+        val sd = ShapeData(shapeType = kind, cornerRadius = if (kind == ShapeKind.ROUNDED_RECTANGLE) 40f else 0f)
+        if (size != null && size.x > 1f && size.y > 1f) {
+            sd.width = size.x
+            sd.height = size.y
+        }
         val layer = Layer(
             name = "$name Layer",
             type = LayerType.SHAPE,
-            shapeData = ShapeData(shapeType = kind, cornerRadius = if (kind == ShapeKind.ROUNDED_RECTANGLE) 40f else 0f),
+            shapeData = sd,
             startTimeMs = 0L,
             inPointMs = 0L,
             outPointMs = comp.durationMs,
@@ -1379,6 +1681,47 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     private fun centerLayer(layer: Layer) {
         layer.transform.positionX = comp.width / 2f
         layer.transform.positionY = comp.height / 2f
+    }
+
+    /**
+     * Real align: moves the layer so its rendered bounds line up with the comp edges/center.
+     * how: "left","hcenter","right","top","vcenter","bottom"
+     */
+    private fun alignLayer(layer: Layer, how: String) {
+        // Estimate content size (matches the overlay geometry model)
+        val shapeW = layer.shapeData?.width ?: 0f
+        val shapeH = layer.shapeData?.height ?: 0f
+        val w = when {
+            layer.type == LayerType.SOLID || layer.type == LayerType.ADJUSTMENT || layer.sourceCompositionId != null -> comp.width.toFloat()
+            layer.type == LayerType.SHAPE && shapeW > 1f -> shapeW
+            layer.type == LayerType.TEXT -> (layer.textData?.text?.length ?: 4) * (layer.textData?.fontSize ?: 72f) * 0.6f
+            layer.type == LayerType.SHAPE -> comp.width * 0.4f
+            else -> comp.width * 0.5f
+        }
+        val h = when {
+            layer.type == LayerType.SOLID || layer.type == LayerType.ADJUSTMENT || layer.sourceCompositionId != null -> comp.height.toFloat()
+            layer.type == LayerType.SHAPE && shapeH > 1f -> shapeH
+            layer.type == LayerType.TEXT -> (layer.textData?.fontSize ?: 72f) * 1.4f
+            layer.type == LayerType.SHAPE -> comp.height * 0.4f
+            else -> comp.height * 0.5f
+        }
+        val sx = layer.transform.scaleX / 100f
+        val sy = layer.transform.scaleY / 100f
+        val anchorX = if (layer.transform.anchorX == 0f) w / 2f else layer.transform.anchorX
+        val anchorY = if (layer.transform.anchorY == 0f) h / 2f else layer.transform.anchorY
+        // Layer bounds relative to the anchor point
+        val leftOff = -anchorX * sx
+        val topOff = -anchorY * sy
+        val bw = w * sx
+        val bh = h * sy
+        when (how) {
+            "left" -> layer.transform.positionX = -leftOff
+            "hcenter" -> layer.transform.positionX = comp.width / 2f - (leftOff + bw / 2f)
+            "right" -> layer.transform.positionX = comp.width - (leftOff + bw)
+            "top" -> layer.transform.positionY = -topOff
+            "vcenter" -> layer.transform.positionY = comp.height / 2f - (topOff + bh / 2f)
+            "bottom" -> layer.transform.positionY = comp.height - (topOff + bh)
+        }
     }
 
     private fun pickImport(type: String) {
@@ -1649,10 +1992,51 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             }
         }
         enabledRow.addView(delBtn)
+        val dupBtn = TextView(this).apply {
+            text = "Duplicate"
+            setTextColor(Color.parseColor("#9CFF9C"))
+            setPadding(dp(16), dp(8), dp(8), dp(8))
+            setOnClickListener {
+                pushUndo()
+                val json = com.google.gson.Gson().toJson(fx)
+                val copy = com.google.gson.Gson().fromJson(json, EffectInstance::class.java)
+                copy.id = UUID.randomUUID().toString()
+                copy.name = fx.name + " copy"
+                layer.effects.add(copy)
+                refreshAll()
+                showEffectEditor(layer, copy)
+            }
+        }
+        enabledRow.addView(dupBtn)
         propertiesContainer.addView(enabledRow)
 
         if (fx.type == EffectType.CHROMA_KEY) {
             addChromaKeyStudioControls(layer, fx)
+        }
+
+        if (fx.type == EffectType.GRADIENT_RAMP) {
+            // Swap Colors (like AE's ramp "Swap Colors" button)
+            val swapRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+            val swapBtn = TextView(this).apply {
+                text = "Swap Colors"
+                setTextColor(Color.WHITE)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setBackgroundResource(R.drawable.bg_button_dark)
+                setOnClickListener {
+                    pushUndo()
+                    val s = fx.params.find { it.name == "startColor" }
+                    val e = fx.params.find { it.name == "endColor" }
+                    if (s != null && e != null) {
+                        val tmp = s.colorValue
+                        s.colorValue = e.colorValue
+                        e.colorValue = tmp
+                    }
+                    requestRender()
+                    refreshPropertiesPanel()
+                }
+            }
+            swapRow.addView(swapBtn)
+            propertiesContainer.addView(swapRow)
         }
 
         for (param in fx.params) {
@@ -2220,14 +2604,67 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
 
         addSectionLabel("Blend & Timing")
         addActionRow("Blend: ${layer.blendMode.name}") { showBlendModePicker(layer) }
+        addActionRow("Track Matte: ${layer.trackMatteType.name.lowercase().replace('_', ' ')}") { showTrackMatteDialog(layer) }
         addActionRow("In: ${msToShort(layer.inPointMs)}  Out: ${msToShort(layer.outPointMs)}") { showTimingDialog(layer) }
         addActionRow("Speed/Time Remap: ${if (layer.timeRemapEnabled) "ON" else "OFF"}") { pushUndo(); layer.timeRemapEnabled = !layer.timeRemapEnabled; if (layer.timeRemapEnabled) layer.timeRemapTrack = PropertyTrack(propertyType = PropertyType.EFFECT_PARAM, paramName = "timeRemap"); refreshPropertiesPanel(); Toast.makeText(this, "Time remap ${if (layer.timeRemapEnabled) "enabled" else "disabled"}", Toast.LENGTH_SHORT).show() }
+
+        addSectionLabel("Align to Comp")
+        val alignRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun alignBtn(label: String, how: String): TextView = TextView(this).apply {
+            text = label
+            setTextColor(Color.parseColor("#E6E6E6"))
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            setBackgroundResource(R.drawable.bg_button_dark)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginEnd = dp(3)
+            layoutParams = lp
+            setOnClickListener { pushUndo(); alignLayer(layer, how); autoKey(layer, PropertyType.POSITION_X, layer.transform.positionX); autoKey(layer, PropertyType.POSITION_Y, layer.transform.positionY); requestRender(); refreshPropertiesPanel() }
+        }
+        alignRow.addView(alignBtn("⇤ Left", "left"))
+        alignRow.addView(alignBtn("↔ H Center", "hcenter"))
+        alignRow.addView(alignBtn("Right ⇥", "right"))
+        propertiesContainer.addView(alignRow)
+        val alignRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        alignRow2.addView(alignBtn("⤒ Top", "top"))
+        alignRow2.addView(alignBtn("↕ V Center", "vcenter"))
+        alignRow2.addView(alignBtn("Bottom ⤓", "bottom"))
+        propertiesContainer.addView(alignRow2)
+
+        if (layer.sourceCompositionId != null) {
+            addSectionLabel("Pre-composition")
+            addActionRow("Open Pre-composition (edit inside)") { openPrecomp(layer) }
+            addActionRow("Dissolve Pre-composition") { decomposePrecomp(layer) }
+        }
 
         if (layer.type == LayerType.TEXT) {
             addActionRow("Edit Text...") { showTextEditor(layer) }
         }
         if (layer.type == LayerType.SOLID) {
             addActionRow("Solid Color...") { showSolidColorPicker(layer) }
+        }
+        if (layer.type == LayerType.SHAPE && layer.shapeData != null) {
+            val sd = layer.shapeData!!
+            addSectionLabel("Shape Options")
+            addActionRow("Fill Color: #${Integer.toHexString(sd.fillColor).uppercase()}") {
+                showShapeColorDialog("Fill Color", sd.fillColor, allowNone = true) { c -> pushUndo(); sd.fillColor = c; requestRender(); refreshPropertiesPanel() }
+            }
+            addActionRow("Stroke Color: #${Integer.toHexString(sd.strokeColor).uppercase()}") {
+                showShapeColorDialog("Stroke Color", sd.strokeColor, allowNone = true) { c -> pushUndo(); sd.strokeColor = c; requestRender(); refreshPropertiesPanel() }
+            }
+            addPropSlider("Stroke Width", sd.strokeWidth, 0f, 40f) { pushUndo(); sd.strokeWidth = it; requestRender() }
+            addPropSlider("Shape Width", if (sd.width > 1f) sd.width else comp.width * 0.4f, 10f, comp.width.toFloat()) { pushUndo(); sd.width = it; requestRender() }
+            addPropSlider("Shape Height", if (sd.height > 1f) sd.height else comp.height * 0.4f, 10f, comp.height.toFloat()) { pushUndo(); sd.height = it; requestRender() }
+            if (sd.shapeType == ShapeKind.ROUNDED_RECTANGLE) {
+                addPropSlider("Corner Radius", sd.cornerRadius, 0f, 200f) { pushUndo(); sd.cornerRadius = it; requestRender() }
+            }
+            if (sd.shapeType == ShapeKind.STAR || sd.shapeType == ShapeKind.POLYGON) {
+                addPropSlider("Points", sd.points.toFloat(), 3f, 12f) { pushUndo(); sd.points = it.toInt(); requestRender() }
+            }
+            if (sd.shapeType == ShapeKind.STAR) {
+                addPropSlider("Inner Radius", sd.innerRadius, 0.1f, 0.95f) { pushUndo(); sd.innerRadius = it; requestRender() }
+            }
         }
 
         addSectionLabel("Effects (${layer.effects.size})")
@@ -2591,6 +3028,18 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
             .show()
     }
 
+    private fun showShapeColorDialog(title: String, current: Int, allowNone: Boolean = false, onPicked: (Int) -> Unit) {
+        val colors = listOf("#FFFFFF", "#000000", "#4488FF", "#7C4DFF", "#4FC3F7", "#66BB6A", "#EF5350", "#FF9800", "#FDD835", "#FF4081")
+        val items = (if (allowNone) listOf("No Fill (None)") else emptyList()) + colors
+        AlertDialog.Builder(this).setTitle(title).setItems(items.toTypedArray()) { _, i ->
+            if (allowNone && i == 0) {
+                onPicked(Color.TRANSPARENT)
+            } else {
+                onPicked(Color.parseColor(items[i]))
+            }
+        }.show()
+    }
+
     private fun showSolidColorPicker(layer: Layer) {
         val colors = listOf("#FFFFFF","#000000","#1A1A2E","#2D2D2D","#7C4DFF","#4FC3F7","#66BB6A","#EF5350","#FF9800","#FDD835")
         val labels = colors.toTypedArray()
@@ -2863,21 +3312,280 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     }
 
     private fun showFpsMenu() {
-        val options = arrayOf("24 FPS", "30 FPS", "60 FPS")
+        val options = arrayOf("23.976 FPS (film)", "24 FPS", "25 FPS (PAL)", "30 FPS", "50 FPS", "60 FPS")
+        val values = floatArrayOf(23.976f, 24f, 25f, 30f, 50f, 60f)
         AlertDialog.Builder(this).setTitle("Frame Rate").setItems(options) { _, which ->
             pushUndo()
-            comp.fps = when (which) { 0 -> 24; 1 -> 30; else -> 60 }
-            findViewById<TextView>(R.id.btnFps).text = "${comp.fps} FPS"
+            comp.fps = values[which]
+            findViewById<TextView>(R.id.btnFps).text = "${comp.fpsLabel()} FPS"
             refreshAll()
         }.show()
+    }
+
+    // ------------------ Composition tabs & settings ------------------
+
+    private fun rebuildCompTabs() {
+        if (!this::compTabsContainer.isInitialized) return
+        compTabsContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        for (c in project.compositions) {
+            val tab = TextView(this).apply {
+                text = c.name
+                textSize = 10f
+                setPadding(dp(10), 0, dp(10), 0)
+                gravity = Gravity.CENTER
+                setTextColor(if (c.id == comp.id) Color.WHITE else Color.parseColor("#888888"))
+                setBackgroundColor(if (c.id == comp.id) Color.parseColor("#3A2F5A") else Color.TRANSPARENT)
+                setOnClickListener { switchComp(c.id) }
+                setOnLongClickListener {
+                    val opts = arrayOf("Rename Composition", "Composition Settings…", "Close Composition Tab")
+                    AlertDialog.Builder(this@EditorActivity).setTitle(c.name).setItems(opts) { _, w ->
+                        when (w) {
+                            0 -> {
+                                val input = EditText(this@EditorActivity).apply { setText(c.name); setTextColor(Color.WHITE) }
+                                AlertDialog.Builder(this@EditorActivity).setTitle("Rename Composition").setView(input)
+                                    .setPositiveButton("OK") { _, _ ->
+                                        pushUndo(); c.name = input.text.toString().ifBlank { c.name }; refreshAll()
+                                    }.setNegativeButton("Cancel", null).show()
+                            }
+                            1 -> showCompSettingsDialog(newComp = false, targetComp = c)
+                            2 -> {
+                                if (project.compositions.size <= 1) {
+                                    Toast.makeText(this@EditorActivity, "At least one composition is required", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    pushUndo()
+                                    project.compositions.remove(c)
+                                    if (comp.id == c.id) switchComp(project.compositions.first().id) else refreshAll()
+                                }
+                            }
+                        }
+                    }.show()
+                    true
+                }
+            }
+            compTabsContainer.addView(tab)
+        }
+        // "+" button = new composition
+        val addTab = TextView(this).apply {
+            text = "  +  "
+            textSize = 12f
+            setTextColor(Color.parseColor("#BFA6FF"))
+            gravity = Gravity.CENTER
+            setPadding(dp(6), 0, dp(6), 0)
+            setOnClickListener { showCompSettingsDialog(newComp = true) }
+        }
+        compTabsContainer.addView(addTab)
+    }
+
+    private fun switchComp(id: String) {
+        val c = project.compositions.find { it.id == id } ?: return
+        project.activeCompositionId = id
+        comp = c
+        selectedLayerId = null
+        selectedLayerIds.clear()
+        if (isPlaying) togglePlay()
+        refreshAll()
+    }
+
+    private data class CompPreset(val name: String, val w: Int, val h: Int, val fps: Float)
+
+    private fun loadCompPresets(): MutableList<CompPreset> {
+        val defaults = mutableListOf(
+            CompPreset("HDTV 1080p 16:9", 1920, 1080, 29.97f),
+            CompPreset("Film 1080p (23.976)", 1920, 1080, 23.976f),
+            CompPreset("4K UHD 16:9", 3840, 2160, 30f),
+            CompPreset("Vertical 1080x1920", 1080, 1920, 30f),
+            CompPreset("Square 1080x1080", 1080, 1080, 30f),
+            CompPreset("720p 16:9", 1280, 720, 30f)
+        )
+        try {
+            val prefs = getSharedPreferences("comp_presets", MODE_PRIVATE)
+            val raw = prefs.getString("list", null)
+            if (!raw.isNullOrBlank()) {
+                val arr = com.google.gson.Gson().fromJson(raw, Array<CompPreset>::class.java)
+                arr?.let { defaults.addAll(it) }
+            }
+        } catch (_: Throwable) {}
+        return defaults
+    }
+
+    private fun saveCompPreset(p: CompPreset) {
+        try {
+            val prefs = getSharedPreferences("comp_presets", MODE_PRIVATE)
+            val cur = loadCompPresets().filter { it.name !in listOf("HDTV 1080p 16:9", "Film 1080p (23.976)", "4K UHD 16:9", "Vertical 1080x1920", "Square 1080x1080", "720p 16:9") }.toMutableList()
+            cur.removeAll { it.name == p.name }
+            cur.add(p)
+            prefs.edit().putString("list", com.google.gson.Gson().toJson(cur)).apply()
+        } catch (_: Throwable) {}
+    }
+
+    private fun showCompSettingsDialog(newComp: Boolean, targetComp: Composition? = null) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val src = targetComp ?: comp
+
+        val scroll = ScrollView(this)
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        scroll.addView(container)
+
+        val nameInput = EditText(this).apply {
+            setText(if (newComp) "Animation ${project.compositions.size + 1}" else src.name)
+            setTextColor(Color.WHITE)
+        }
+        container.addView(TextView(this).apply { text = "Composition Name"; setTextColor(Color.LTGRAY) })
+        container.addView(nameInput)
+
+        val presets = loadCompPresets()
+        val presetNames = presets.map { it.name }.toTypedArray()
+        val presetSpinner = Spinner(this)
+        presetSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, presetNames).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        container.addView(TextView(this).apply { text = "Preset"; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, 0) })
+        container.addView(presetSpinner)
+
+        val wInput = EditText(this).apply { setText(src.width.toString()); setTextColor(Color.WHITE); inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        val hInput = EditText(this).apply { setText(src.height.toString()); setTextColor(Color.WHITE); inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        val lockCheck = CheckBox(this).apply { text = "Lock aspect ratio"; isChecked = true; setTextColor(Color.parseColor("#DDDDDD")) }
+        container.addView(TextView(this).apply { text = "Width x Height"; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, 0) })
+        val whRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        whRow.addView(wInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        whRow.addView(TextView(this).apply { text = " x "; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER })
+        whRow.addView(hInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        container.addView(whRow)
+        container.addView(lockCheck)
+
+        var editingField = 0
+        wInput.setOnFocusChangeListener { _, has -> if (has) editingField = 1 }
+        hInput.setOnFocusChangeListener { _, has -> if (has) editingField = 2 }
+        val aspect = src.width.toFloat() / src.height.toFloat()
+        fun syncAspect(changed: Int) {
+            if (!lockCheck.isChecked) return
+            val w = wInput.text.toString().toFloatOrNull() ?: return
+            val h = hInput.text.toString().toFloatOrNull() ?: return
+            if (changed == 1 && w > 0) hInput.setText(((w / aspect).toInt()).toString())
+            if (changed == 2 && h > 0) wInput.setText(((h * aspect).toInt()).toString())
+        }
+        wInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { if (editingField == 1) syncAspect(1) }
+        })
+        hInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { if (editingField == 2) syncAspect(2) }
+        })
+
+        val fpsOptions = listOf("23.976", "24", "25", "30", "50", "60")
+        val fpsValues = floatArrayOf(23.976f, 24f, 25f, 30f, 50f, 60f)
+        val fpsSpinner = Spinner(this)
+        fpsSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, fpsOptions).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        fpsSpinner.setSelection(fpsValues.indexOfFirst { kotlin.math.abs(it - src.fps) < 0.01f }.coerceAtLeast(0))
+        container.addView(TextView(this).apply { text = "Frame Rate (fps)"; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, 0) })
+        container.addView(fpsSpinner)
+
+        val durInput = EditText(this).apply {
+            setText(String.format("%.2f", src.durationMs / 1000f))
+            setTextColor(Color.WHITE)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        container.addView(TextView(this).apply { text = "Duration (seconds)"; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, 0) })
+        container.addView(durInput)
+
+        container.addView(TextView(this).apply { text = "Pixel Aspect Ratio: Square Pixels (1.0)" ; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, 0) })
+
+        val bgColors = listOf("#000000" to "Black", "#FFFFFF" to "White", "#1A1A2E" to "Dark Blue", "#00FF00" to "Green")
+        val bgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        var bgPicked = src.backgroundColor
+        for ((hex, label) in bgColors) {
+            val b = TextView(this).apply {
+                text = label
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor(hex))
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener {
+                    bgPicked = Color.parseColor(hex)
+                    for (i in 0 until bgRow.childCount) bgRow.getChildAt(i).alpha = 0.5f
+                    alpha = 1f
+                }
+            }
+            val lp = LinearLayout.LayoutParams(dp(72), dp(36))
+            lp.marginEnd = dp(4)
+            bgRow.addView(b, lp)
+        }
+        container.addView(TextView(this).apply { text = "Background Color"; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, 0) })
+        container.addView(bgRow)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (newComp) "New Composition" else "Composition Settings")
+            .setView(scroll)
+            .setPositiveButton(if (newComp) "Create" else "OK", null)
+            .setNeutralButton("Save as Preset") { _, _ -> }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.show()
+
+        presetSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val p = presets.getOrNull(position) ?: return
+                wInput.setText(p.w.toString())
+                hInput.setText(p.h.toString())
+                val fi = fpsValues.indexOfFirst { kotlin.math.abs(it - p.fps) < 0.01f }
+                if (fi >= 0) fpsSpinner.setSelection(fi)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val w = wInput.text.toString().toIntOrNull() ?: 1920
+            val h = hInput.text.toString().toIntOrNull() ?: 1080
+            val fps = fpsValues[fpsSpinner.selectedItemPosition]
+            val pname = nameInput.text.toString().ifBlank { "Custom ${w}x${h}" }
+            saveCompPreset(CompPreset(pname, w, h, fps))
+            Toast.makeText(this, "Preset '$pname' saved", Toast.LENGTH_SHORT).show()
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val w = (wInput.text.toString().toIntOrNull() ?: 1920).coerceIn(16, 7680)
+            val h = (hInput.text.toString().toIntOrNull() ?: 1080).coerceIn(16, 4320)
+            val fps = fpsValues[fpsSpinner.selectedItemPosition.coerceIn(0, fpsValues.size - 1)]
+            val durMs = ((durInput.text.toString().toFloatOrNull() ?: 15f) * 1000f).toLong().coerceIn(500L, 3_600_000L)
+            val name = nameInput.text.toString().ifBlank { if (newComp) "Composition" else src.name }
+            pushUndo()
+            if (newComp) {
+                val nc = Composition(
+                    name = name, width = w, height = h, fps = fps,
+                    durationMs = durMs, backgroundColor = bgPicked,
+                    workAreaStartMs = 0L, workAreaEndMs = durMs
+                )
+                project.compositions.add(nc)
+                switchComp(nc.id)
+                Toast.makeText(this, "Composition '$name' created", Toast.LENGTH_SHORT).show()
+            } else {
+                src.name = name
+                src.width = w
+                src.height = h
+                src.fps = fps
+                src.durationMs = durMs
+                src.backgroundColor = bgPicked
+                src.workAreaEndMs = src.workAreaEndMs.coerceAtMost(durMs)
+                refreshAll()
+            }
+            dialog.dismiss()
+        }
     }
 
     private fun showMoreMenu() {
         val items = arrayOf(
             "Import Image", "Import Video", "Import Audio", "Import 3D Model",
             "Open 3D Studio (Easy 3D & Animation)",
+            "Composition Settings…", "New Composition…",
+            "Work Area: Loop Playback ${if (comp.loopWorkArea) "OFF" else "ON"}",
+            "Work Area → Full Length", "Work Area → Start at Playhead",
             "Project Settings", "Save Project", "Export Frame as PNG", "Toggle Fullscreen Preview",
-            "Workspace Layouts...", "Restore All Panels", "Reset Workspace"
+            "Workspace Layouts...", "Restore All Panels", "Reset Workspace",
+            "Toggle Snapping (${if (overlayView.snappingEnabled) "ON" else "OFF"})"
         )
         AlertDialog.Builder(this).setTitle("Menu").setItems(items) { _, which ->
             when (which) {
@@ -2886,13 +3594,24 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
                 2 -> pickImport("audio")
                 3 -> pickImport("model")
                 4 -> open3DStudio()
-                5 -> showProjectSettings()
-                6 -> saveProject()
-                7 -> exportSnapshot()
-                8 -> toggleFullscreenPreview()
-                9 -> showWorkspaceMenu()
-                10 -> restoreAllPanels()
-                11 -> { applyWorkspaceLayout(WorkspaceLayout(name = "Default")); Toast.makeText(this, "Workspace reset", Toast.LENGTH_SHORT).show() }
+                5 -> showCompSettingsDialog(newComp = false)
+                6 -> showCompSettingsDialog(newComp = true)
+                7 -> { comp.loopWorkArea = !comp.loopWorkArea; timelineView.invalidate(); Toast.makeText(this, "Work area loop ${if (comp.loopWorkArea) "on" else "off"}", Toast.LENGTH_SHORT).show() }
+                8 -> { comp.workAreaStartMs = 0L; comp.workAreaEndMs = comp.durationMs; timelineView.invalidate() }
+                9 -> {
+                    val t = comp.currentTimeMs
+                    comp.workAreaStartMs = t
+                    comp.workAreaEndMs = comp.durationMs
+                    timelineView.invalidate()
+                }
+                10 -> showProjectSettings()
+                11 -> saveProject()
+                12 -> exportSnapshot()
+                13 -> toggleFullscreenPreview()
+                14 -> showWorkspaceMenu()
+                15 -> restoreAllPanels()
+                16 -> { applyWorkspaceLayout(WorkspaceLayout(name = "Default")); Toast.makeText(this, "Workspace reset", Toast.LENGTH_SHORT).show() }
+                17 -> { overlayView.snappingEnabled = !overlayView.snappingEnabled; overlayView.invalidate(); Toast.makeText(this, "Snapping ${if (overlayView.snappingEnabled) "on" else "off"}", Toast.LENGTH_SHORT).show() }
             }
         }.show()
     }
@@ -2991,7 +3710,7 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         val fpsOptions = arrayOf("24 fps", "30 fps", "60 fps")
         val fpsSpinner = Spinner(this)
         fpsSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, fpsOptions).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        fpsSpinner.setSelection(if (comp.fps == 24) 0 else if (comp.fps == 60) 2 else 1)
+        fpsSpinner.setSelection(if (kotlin.math.abs(comp.fps - 24f) < 0.01f) 0 else if (kotlin.math.abs(comp.fps - 60f) < 0.01f) 2 else 1)
 
         val bitrateInput = EditText(this).apply { setText("8"); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setTextColor(Color.WHITE) }
         val durationInput = EditText(this).apply { setText(String.format("%.2f", comp.durationMs/1000f)); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setTextColor(Color.WHITE) }
@@ -3158,14 +3877,20 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         overlayView.invalidate()
     }
 
+    private var transformDragUndoCaptured = false
+
     override fun onLayerTransformChanged(layer: Layer) {
-        // live update during drag
+        // live update during drag — capture undo state once at drag start
+        if (!transformDragUndoCaptured) {
+            pushUndo()
+            transformDragUndoCaptured = true
+        }
         requestRender()
         refreshPropertiesPanel()
     }
 
     override fun onLayerTransformCommitted(layer: Layer) {
-        pushUndo()
+        transformDragUndoCaptured = false
         // record final transform values as keyframes if tracks exist
         autoKey(layer, PropertyType.POSITION_X, layer.transform.positionX)
         autoKey(layer, PropertyType.POSITION_Y, layer.transform.positionY)
@@ -3182,8 +3907,8 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         requestRender()
     }
 
-    override fun onCreateShape(shapeKind: ShapeKind, centerComp: Vec2) {
-        addShapeLayer(shapeKind, centerComp)
+    override fun onCreateShape(shapeKind: ShapeKind, centerComp: Vec2, sizeComp: Vec2?) {
+        addShapeLayer(shapeKind, centerComp, sizeComp)
         selectTool(ToolType.SELECT)
     }
 
@@ -3192,8 +3917,53 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         selectTool(ToolType.SELECT)
     }
 
-    override fun onAddMaskPoint(compPoint: Vec2) {
+    override fun onAddMaskPointBezier(compPoint: Vec2, outTangent: Vec2) {
+        addPenPoint(compPoint, outTangent)
+    }
+
+    override fun onCreateMaskRect(rect: android.graphics.RectF) {
         val layer = getSelectedLayer() ?: run { Toast.makeText(this, "Select a layer first", Toast.LENGTH_SHORT).show(); return }
+        pushUndo()
+        val mask = Mask(name = "Mask ${layer.masks.size + 1}")
+        val x0 = (rect.left / comp.width).coerceIn(0f, 1f)
+        val y0 = (rect.top / comp.height).coerceIn(0f, 1f)
+        val x1 = (rect.right / comp.width).coerceIn(0f, 1f)
+        val y1 = (rect.bottom / comp.height).coerceIn(0f, 1f)
+        mask.vertices.add(MaskVertex(x0, y0))
+        mask.vertices.add(MaskVertex(x1, y0))
+        mask.vertices.add(MaskVertex(x1, y1))
+        mask.vertices.add(MaskVertex(x0, y1))
+        mask.closed = true
+        layer.masks.add(mask)
+        requestRender()
+        refreshPropertiesPanel()
+        selectTool(ToolType.SELECT)
+        Toast.makeText(this, "Mask created — adjust feather in the mask editor", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onAddMaskPoint(compPoint: Vec2) {
+        addPenPoint(compPoint, null)
+    }
+
+    private fun addPenPoint(compPoint: Vec2, outTangent: Vec2?) {
+        val layer = getSelectedLayer()
+        if (layer == null) {
+            // No layer selected: draw a real shape path with stroke (AE pen behavior)
+            val sd = penShapeData()
+            val nx = (compPoint.x / comp.width).coerceIn(0f, 1f)
+            val ny = (compPoint.y / comp.height).coerceIn(0f, 1f)
+            if (outTangent != null) {
+                val tx = outTangent.x / comp.width
+                val ty = outTangent.y / comp.height
+                sd.pathVertices.add(MaskVertex(nx, ny, -tx, -ty, tx, ty))
+            } else {
+                sd.pathVertices.add(MaskVertex(nx, ny))
+            }
+            requestRender()
+            refreshPropertiesPanel()
+            Toast.makeText(this, "Path point added (${sd.pathVertices.size})", Toast.LENGTH_SHORT).show()
+            return
+        }
         val mask = if (layer.masks.isEmpty()) {
             pushUndo()
             val m = Mask(name = "Mask 1")
@@ -3210,11 +3980,44 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
         // convert comp point to normalized layer space (approximate relative to comp)
         val nx = (compPoint.x / comp.width).coerceIn(0f, 1f)
         val ny = (compPoint.y / comp.height).coerceIn(0f, 1f)
-        mask.vertices.add(MaskVertex(nx, ny))
+        if (outTangent != null) {
+            val tx = outTangent.x / comp.width
+            val ty = outTangent.y / comp.height
+            mask.vertices.add(MaskVertex(nx, ny, -tx, -ty, tx, ty))
+        } else {
+            mask.vertices.add(MaskVertex(nx, ny))
+        }
         mask.closed = mask.vertices.size >= 3
         requestRender()
         refreshPropertiesPanel()
         Toast.makeText(this, "Mask point added (${mask.vertices.size})", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Get or create the shape layer used by the pen tool for path drawing. */
+    private fun penShapeData(): ShapeData {
+        val existing = comp.layers.find { it.type == LayerType.SHAPE && it.shapeData?.shapeType == ShapeKind.PATH && it.name.startsWith("Pen Path") }
+        if (existing != null) return existing.shapeData!!
+        pushUndo()
+        val sd = ShapeData(
+            shapeType = ShapeKind.PATH,
+            fillColor = Color.TRANSPARENT,
+            strokeColor = Color.WHITE,
+            strokeWidth = 6f,
+            width = comp.width.toFloat(),
+            height = comp.height.toFloat()
+        )
+        val layer = Layer(
+            name = "Pen Path ${comp.layers.count { it.shapeData?.shapeType == ShapeKind.PATH } + 1}",
+            type = LayerType.SHAPE,
+            shapeData = sd,
+            startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs,
+            labelColor = Color.parseColor("#4FC3F7")
+        )
+        centerLayer(layer)
+        comp.layers.add(0, layer)
+        selectedLayerId = layer.id
+        refreshAll()
+        return sd
     }
 
     override fun onAddPuppetPin(compPoint: Vec2) {
@@ -3242,8 +4045,37 @@ class EditorActivity : AppCompatActivity(), CompositionOverlayView.OverlayListen
     }
 
     override fun onLayerMoved(layer: Layer) {
-        pushUndo()
         requestRender()
+        refreshPropertiesPanel()
+    }
+
+    override fun onInteractionBegin() {
+        pushUndo()
+    }
+
+    override fun onWorkAreaChanged(startMs: Long, endMs: Long) {
+        comp.workAreaStartMs = startMs
+        comp.workAreaEndMs = endMs
+    }
+
+    override fun onLayerDoubleClick(layer: Layer) {
+        if (layer.sourceCompositionId != null) {
+            openPrecomp(layer)
+        } else {
+            showLayerOptions(layer)
+        }
+    }
+
+    // ------------------ Graph editor callbacks ------------------
+
+    override fun onEditBegin() {
+        pushUndo()
+    }
+
+    override fun onKeyframeEdited() {
+        requestRender()
+        timelineView.invalidate()
+        graphEditorView.invalidate()
     }
 
     private fun showTrackingDialog() {

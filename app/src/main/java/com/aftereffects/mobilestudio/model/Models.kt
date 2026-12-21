@@ -24,7 +24,12 @@ enum class MaskMode {
 
 enum class BlendMode {
     NORMAL, MULTIPLY, SCREEN, OVERLAY, SOFT_LIGHT, HARD_LIGHT,
-    ADD, LIGHTEN, DARKEN, DIFFERENCE, EXCLUSION
+    ADD, LIGHTEN, DARKEN, DIFFERENCE, EXCLUSION,
+    HUE, SATURATION, COLOR, LUMINOSITY
+}
+
+enum class TrackMatteType {
+    NONE, ALPHA, ALPHA_INVERTED, LUMA, LUMA_INVERTED
 }
 
 data class Vec2(var x: Float = 0f, var y: Float = 0f) {
@@ -187,7 +192,9 @@ enum class EffectType(val displayName: String, val category: String) {
     TRANSFORM("Transform", "Distort"),
     MOTION_BLUR_EFFECT("Motion Blur", "Blur & Sharpen"),
     INVERT("Invert", "Color Correction"),
-    TRITONE("Tritone", "Color Correction")
+    TRITONE("Tritone", "Color Correction"),
+    BRIGHTNESS_CONTRAST("Brightness & Contrast", "Color Correction"),
+    CC_LIGHT_SWEEP("CC Light Sweep", "Generate")
 }
 
 data class TextData(
@@ -226,6 +233,8 @@ data class ShapeData(
     var cornerRadius: Float = 0f,
     var points: Int = 5, // for polygon/star
     var innerRadius: Float = 0.5f, // star inner ratio
+    var width: Float = 0f,  // 0 = auto (40% of comp)
+    var height: Float = 0f, // 0 = auto (40% of comp)
     var pathVertices: MutableList<MaskVertex> = mutableListOf()
 )
 
@@ -279,6 +288,13 @@ data class Layer(
     var effects: MutableList<EffectInstance> = mutableListOf(),
     var masks: MutableList<Mask> = mutableListOf(),
 
+    // Track matte (matte source is another layer in the same comp)
+    var trackMatteType: TrackMatteType = TrackMatteType.NONE,
+    var trackMatteLayerId: String? = null,
+
+    // Pre-composition: when set, this layer renders the referenced composition
+    var sourceCompositionId: String? = null,
+
     // Keyframe tracks
     var tracks: MutableList<PropertyTrack> = mutableListOf(),
 
@@ -315,9 +331,12 @@ data class Composition(
     var name: String = "Comp 1",
     var width: Int = 1920,
     var height: Int = 1080,
-    var fps: Int = 30,
+    var fps: Float = 30f,
+    var pixelAspect: Float = 1f,
     var durationMs: Long = 15000L,
     var backgroundColor: Int = Color.BLACK,
+    var showTransparencyGrid: Boolean = false,
+    var loopWorkArea: Boolean = true,
     var layers: MutableList<Layer> = mutableListOf(),
     var currentTimeMs: Long = 0L,
     var workAreaStartMs: Long = 0L,
@@ -326,10 +345,11 @@ data class Composition(
     var activeCameraLayerId: String? = null,
     var viewMode: String = "default" // default, active_camera, camera:<id>, front, top, left, right, back, custom_camera
 ) {
-    fun frameDurationMs(): Long = (1000f / fps.coerceAtLeast(1)).toLong().coerceAtLeast(1)
+    fun frameDurationMs(): Long = (1000f / fps.coerceAtLeast(1f)).toLong().coerceAtLeast(1)
     fun totalFrames(): Long = (durationMs / frameDurationMs().toFloat()).toLong()
     fun timeToFrame(timeMs: Long): Long = (timeMs / frameDurationMs().toFloat()).toLong()
     fun frameToTime(frame: Long): Long = frame * frameDurationMs()
+    fun fpsLabel(): String = if (fps % 1f == 0f) "${fps.toInt()}" else String.format("%.3f", fps)
 }
 
 data class Marker(

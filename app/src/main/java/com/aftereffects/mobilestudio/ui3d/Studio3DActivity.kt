@@ -425,7 +425,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             }
         }
 
-        comp = Composition(name = "3D Comp", width = 1920, height = 1080, fps = 30, durationMs = 10000L, backgroundColor = Color.parseColor("#0D1B2A"))
+        comp = Composition(name = "3D Comp", width = 1920, height = 1080, fps = 30f, durationMs = 10000L, backgroundColor = Color.parseColor("#0D1B2A"))
         project = Project(name = "3D Project", compositions = mutableListOf(comp), activeCompositionId = comp.id)
         seedDefault3DScene()
         rebuildSceneFromComp()
@@ -573,7 +573,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         findViewById<View>(R.id.btnBack3d).setOnClickListener { finish() }
         findViewById<View>(R.id.btn3dNew).setOnClickListener {
             AlertDialog.Builder(this).setTitle("New 3D Project").setMessage("Create a new 3D scene?").setPositiveButton("New") { _, _ ->
-                comp = Composition(name = "3D Comp", width = 1920, height = 1080, fps = 30, durationMs = 10000L)
+                comp = Composition(name = "3D Comp", width = 1920, height = 1080, fps = 30f, durationMs = 10000L)
                 project = Project(name = "3D Project", compositions = mutableListOf(comp), activeCompositionId = comp.id)
                 seedDefault3DScene(); rebuildSceneFromComp(); buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
             }.setNegativeButton("Cancel", null).show()
@@ -1236,7 +1236,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         val totalSec = ms / 1000
         val min = totalSec / 60
         val sec = totalSec % 60
-        val frame = ((ms % 1000) * comp.fps / 1000)
+        val frame = ((ms % 1000) * comp.fps / 1000f).toInt()
         timeText.text = String.format("%02d:%02d:%02d", min, sec, frame)
         timeline.invalidate()
         graph.setData(comp, getSelectedLayer(), graphProperty)
@@ -1511,11 +1511,12 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     }
 
     private fun showFpsMenu() {
-        val opts = arrayOf("24 fps", "30 fps", "60 fps")
+        val opts = arrayOf("23.976 fps", "24 fps", "25 fps", "30 fps", "60 fps")
+        val vals = floatArrayOf(23.976f, 24f, 25f, 30f, 60f)
         AlertDialog.Builder(this).setTitle("Frame Rate").setItems(opts) { _, i ->
-            comp.fps = when (i) { 0 -> 24; 2 -> 60; else -> 30 }
+            comp.fps = vals[i]
             timeline.setComposition(comp)
-            Toast.makeText(this, "${comp.fps} fps", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "${comp.fpsLabel()} fps", Toast.LENGTH_SHORT).show()
         }.show()
     }
 

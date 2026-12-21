@@ -13,6 +13,11 @@ import java.io.File
 
 class RenderEngine(private val context: Context) {
 
+    /** Resolver for nested (pre-composed) compositions by id. Set by the host activity. */
+    var compResolver: ((String) -> Composition?)? = null
+
+    private var renderDepth = 0
+
     private var lastRenderTimeMs: Long = 0L
 
     private val bitmapCache = object : LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
@@ -42,7 +47,11 @@ class RenderEngine(private val context: Context) {
         val h = max(1, (comp.height * previewScale).toInt())
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(comp.backgroundColor)
+        if (comp.showTransparencyGrid) {
+            drawTransparencyGrid(canvas, w, h)
+        } else {
+            canvas.drawColor(comp.backgroundColor)
+        }
         canvas.save()
         canvas.scale(previewScale, previewScale)
 
@@ -54,16 +63,22 @@ class RenderEngine(private val context: Context) {
             applyNamedView(canvas, comp)
         }
 
+        // Layers used as an active track-matte source are not drawn themselves
+        val matteSourceIds = comp.layers.mapNotNull { l ->
+            if (l.trackMatteType != com.aftereffects.mobilestudio.model.TrackMatteType.NONE && l.activeAt(timeMs) && l.visible) l.trackMatteLayerId else null
+        }.toHashSet()
+
         // Draw layers from bottom to top (end of list is top in our model? We'll define: index 0 = top)
         // AE renders top layer first in list as topmost visually. So iterate reversed.
         val layers = comp.layers.asReversed()
         for (layer in layers) {
             if (!layer.activeAt(timeMs)) continue
             if (isSoloActive(comp) && !layer.solo) continue
+            if (matteSourceIds.contains(layer.id)) continue
             // Don't render the active camera as a visible object in camera view
             if (activeCam != null && layer.id == activeCam.id) continue
             try {
-                drawLayer(canvas, comp, layer, timeMs)
+                drawLayer(canvas, comp, layer, timeMs, bmp)
             } catch (_: Throwable) {
                 // skip broken layer
             }
@@ -71,6 +86,27 @@ class RenderEngine(private val context: Context) {
 
         canvas.restore()
         return bmp
+    }
+
+    private fun drawTransparencyGrid(canvas: Canvas, w: Int, h: Int) {
+        val cell = max(8, w / 48)
+        val pLight = Paint().apply { color = Color.parseColor("#CCCCCC") }
+        val pDark = Paint().apply { color = Color.parseColor("#999999") }
+        canvas.drawColor(Color.parseColor("#999999"))
+        var y = 0
+        var row = 0
+        while (y < h) {
+            var x = 0
+            var col = row % 2
+            while (x < w) {
+                val p = if (col % 2 == 0) pLight else pDark
+                canvas.drawRect(x.toFloat(), y.toFloat(), min(w, x + cell).toFloat(), min(h, y + cell).toFloat(), p)
+                x += cell
+                col++
+            }
+            y += cell
+            row++
+        }
     }
 
     private fun resolveActiveCamera(comp: Composition, timeMs: Long): Layer? {
@@ -159,7 +195,7 @@ class RenderEngine(private val context: Context) {
 
     private fun isSoloActive(comp: Composition): Boolean = comp.layers.any { it.solo }
 
-    private fun drawLayer(canvas: Canvas, comp: Composition, layer: Layer, compTimeMs: Long) {
+    private fun drawLayer(canvas: Canvas, comp: Composition, layer: Layer, compTimeMs: Long, renderTarget: Bitmap) {
         val t = KeyframeEngine.evaluateTransform(layer, compTimeMs)
         val layerLocalTime = compTimeMs - layer.startTimeMs
 
@@ -179,12 +215,29 @@ class RenderEngine(private val context: Context) {
 
         // Apply opacity
         val alpha = (t.opacity.coerceIn(0f, 100f) / 100f * 255).toInt().coerceIn(0, 255)
+
+        val anchorX = if (layer.transform.anchorX == 0f && !KeyframeEngine.hasKeyframes(layer, PropertyType.ANCHOR_X)) working.width / 2f else t.anchorX
+        val anchorY = if (layer.transform.anchorY == 0f && !KeyframeEngine.hasKeyframes(layer, PropertyType.ANCHOR_Y)) working.height / 2f else t.anchorY
+
+        // Track matte: render layer + matte into comp-space bitmaps and multiply alpha/luma
+        if (layer.trackMatteType != com.aftereffects.mobilestudio.model.TrackMatteType.NONE) {
+            drawMattedLayer(canvas, renderTarget, comp, layer, working, t, anchorX, anchorY, alpha, compTimeMs)
+            return
+        }
+
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         paint.alpha = alpha
         paint.isDither = true
 
         // Blend mode
-        paint.xfermode = blendModeToXfermode(layer.blendMode)
+        val xfer = blendModeToXfermode(layer.blendMode)
+        if (xfer != null) {
+            paint.xfermode = xfer
+        } else if (isExoticBlend(layer.blendMode)) {
+            // Per-pixel manual blend against the current backdrop
+            drawExoticBlend(canvas, renderTarget, comp, layer, working, t, anchorX, anchorY, alpha, layer.blendMode)
+            return
+        }
 
         // Transform
         canvas.save()
@@ -192,27 +245,223 @@ class RenderEngine(private val context: Context) {
         canvas.translate(t.positionX, t.positionY)
         canvas.rotate(t.rotation)
         canvas.scale(t.scaleX / 100f, t.scaleY / 100f)
-        // Anchor offset (anchor in pixels relative to layer center/top-left)
-        val ax = if (t.anchorX == 0f && t.anchorY == 0f && layer.transform.anchorX == 0f && layer.transform.anchorY == 0f) {
-            working.width / 2f
-        } else {
-            t.anchorX
-        }
-        val ay = if (t.anchorX == 0f && t.anchorY == 0f && layer.transform.anchorX == 0f && layer.transform.anchorY == 0f) {
-            working.height / 2f
-        } else {
-            t.anchorY
-        }
-        // Default anchor = center of layer content
-        val anchorX = if (layer.transform.anchorX == 0f && !KeyframeEngine.hasKeyframes(layer, PropertyType.ANCHOR_X)) working.width / 2f else t.anchorX
-        val anchorY = if (layer.transform.anchorY == 0f && !KeyframeEngine.hasKeyframes(layer, PropertyType.ANCHOR_Y)) working.height / 2f else t.anchorY
 
         canvas.drawBitmap(working, -anchorX, -anchorY, paint)
         canvas.restore()
+    }
 
-        if (working !== srcBmp && !working.isRecycled) {
-            // let GC handle
+    private fun isExoticBlend(mode: com.aftereffects.mobilestudio.model.BlendMode): Boolean {
+        return when (mode) {
+            com.aftereffects.mobilestudio.model.BlendMode.SOFT_LIGHT,
+            com.aftereffects.mobilestudio.model.BlendMode.HARD_LIGHT,
+            com.aftereffects.mobilestudio.model.BlendMode.DIFFERENCE,
+            com.aftereffects.mobilestudio.model.BlendMode.HUE,
+            com.aftereffects.mobilestudio.model.BlendMode.SATURATION,
+            com.aftereffects.mobilestudio.model.BlendMode.COLOR,
+            com.aftereffects.mobilestudio.model.BlendMode.LUMINOSITY -> true
+            else -> false
         }
+    }
+
+    private fun drawExoticBlend(
+        parentCanvas: Canvas,
+        target: Bitmap, comp: Composition, layer: Layer, working: Bitmap,
+        t: com.aftereffects.mobilestudio.model.Transform, anchorX: Float, anchorY: Float,
+        alpha: Int, mode: com.aftereffects.mobilestudio.model.BlendMode
+    ) {
+        // Render the transformed layer into a transparent bitmap in target space (same matrix as parent canvas)
+        val cw = target.width
+        val ch = target.height
+        val layerBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val lc = Canvas(layerBmp)
+        lc.setMatrix(parentCanvas.matrix)
+        lc.translate(t.positionX, t.positionY)
+        lc.rotate(t.rotation)
+        lc.scale(t.scaleX / 100f, t.scaleY / 100f)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        p.alpha = alpha
+        lc.drawBitmap(working, -anchorX, -anchorY, p)
+
+        blendInto(target, layerBmp, mode)
+        layerBmp.recycle()
+    }
+
+    /** Real per-pixel compositing of `src` over `dst` with the W3C blend-mode formulas. */
+    private fun blendInto(dst: Bitmap, src: Bitmap, mode: com.aftereffects.mobilestudio.model.BlendMode) {
+        val w = dst.width
+        val h = dst.height
+        val dpix = IntArray(w * h)
+        val spix = IntArray(w * h)
+        dst.getPixels(dpix, 0, w, 0, 0, w, h)
+        src.getPixels(spix, 0, w, 0, 0, w, h)
+        for (i in dpix.indices) {
+            val sa = Color.alpha(spix[i])
+            if (sa == 0) continue
+            val da = Color.alpha(dpix[i])
+            val s = spix[i]
+            val d = dpix[i]
+            val sr = Color.red(s) / 255f; val sg = Color.green(s) / 255f; val sb = Color.blue(s) / 255f
+            val dr = Color.red(d) / 255f; val dg = Color.green(d) / 255f; val db = Color.blue(d) / 255f
+            val br: Float; val bg: Float; val bb: Float
+            when (mode) {
+                com.aftereffects.mobilestudio.model.BlendMode.SOFT_LIGHT -> {
+                    fun soft(c: Float, b: Float): Float =
+                        if (c <= 0.5f) b - (1f - 2f * c) * b * (1f - b)
+                        else b + (2f * c - 1f) * (if (b <= 0.25f) ((16f * b - 12f) * b + 4f) * b else kotlin.math.sqrt(b)) - b
+                    br = soft(sr, dr); bg = soft(sg, dg); bb = soft(sb, db)
+                }
+                com.aftereffects.mobilestudio.model.BlendMode.HARD_LIGHT -> {
+                    fun hard(c: Float, b: Float): Float =
+                        if (c <= 0.5f) 2f * c * b else 1f - 2f * (1f - c) * (1f - b)
+                    br = hard(sr, dr); bg = hard(sg, dg); bb = hard(sb, db)
+                }
+                com.aftereffects.mobilestudio.model.BlendMode.DIFFERENCE -> {
+                    br = kotlin.math.abs(dr - sr); bg = kotlin.math.abs(dg - sg); bb = kotlin.math.abs(db - sb)
+                }
+                com.aftereffects.mobilestudio.model.BlendMode.HUE -> {
+                    val (r, g, b) = setLum(sr, sg, sb, lum(dr, dg, db))
+                    val (r2, g2, b2) = setSat(r, g, b, sat(dr, dg, db))
+                    br = r2; bg = g2; bb = b2
+                }
+                com.aftereffects.mobilestudio.model.BlendMode.SATURATION -> {
+                    val (r, g, b) = setLum(dr, dg, db, lum(sr, sg, sb))
+                    val (r2, g2, b2) = setSat(r, g, b, sat(sr, sg, sb))
+                    br = r2; bg = g2; bb = b2
+                }
+                com.aftereffects.mobilestudio.model.BlendMode.COLOR -> {
+                    val (r, g, b) = setLum(sr, sg, sb, lum(dr, dg, db))
+                    br = r; bg = g; bb = b
+                }
+                else -> { // LUMINOSITY
+                    val (r, g, b) = setLum(dr, dg, db, lum(sr, sg, sb))
+                    br = r; bg = g; bb = b
+                }
+            }
+            val saF = sa / 255f
+            val daF = da / 255f
+            val outA = (saF + daF * (1f - saF)).coerceIn(0f, 1f)
+            if (outA <= 0f) { dpix[i] = Color.TRANSPARENT; continue }
+            // source-over of the blended color
+            val blendedR = (br.coerceIn(0f, 1f) * 255).toInt()
+            val blendedG = (bg.coerceIn(0f, 1f) * 255).toInt()
+            val blendedB = (bb.coerceIn(0f, 1f) * 255).toInt()
+            val outR = ((blendedR * saF * daF + blendedR * saF * (1f - daF) + Color.red(d) * daF * (1f - saF)) / outA).toInt().coerceIn(0, 255)
+            val outG = ((blendedG * saF * daF + blendedG * saF * (1f - daF) + Color.green(d) * daF * (1f - saF)) / outA).toInt().coerceIn(0, 255)
+            val outB = ((blendedB * saF * daF + blendedB * saF * (1f - daF) + Color.blue(d) * daF * (1f - saF)) / outA).toInt().coerceIn(0, 255)
+            dpix[i] = Color.argb((outA * 255).toInt().coerceIn(0, 255), outR, outG, outB)
+        }
+        dst.setPixels(dpix, 0, w, 0, 0, w, h)
+    }
+
+    private fun lum(r: Float, g: Float, b: Float) = 0.3f * r + 0.59f * g + 0.11f * b
+    private fun sat(r: Float, g: Float, b: Float) = max(r, max(g, b)) - min(r, min(g, b))
+
+    private fun clipColor(r: Float, g: Float, b: Float): Triple<Float, Float, Float> {
+        var rr = r; var gg = g; var bb = b
+        val l = lum(rr, gg, bb)
+        val n = min(rr, min(gg, bb))
+        val x = max(rr, max(gg, bb))
+        if (n < 0f) {
+            val d = l - n
+            if (d > 0f) { rr = l + (rr - l) * l / d; gg = l + (gg - l) * l / d; bb = l + (bb - l) * l / d } else { rr = 0f; gg = 0f; bb = 0f }
+        }
+        if (x > 1f) {
+            val d = x - l
+            if (d > 0f) { rr = l + (rr - l) * (1f - l) / d; gg = l + (gg - l) * (1f - l) / d; bb = l + (bb - l) * (1f - l) / d } else { rr = 1f; gg = 1f; bb = 1f }
+        }
+        return Triple(rr, gg, bb)
+    }
+
+    private fun setLum(r: Float, g: Float, b: Float, l: Float): Triple<Float, Float, Float> {
+        val d = l - lum(r, g, b)
+        return clipColor(r + d, g + d, b + d)
+    }
+
+    private fun setSat(r0: Float, g0: Float, b0: Float, s: Float): Triple<Float, Float, Float> {
+        var arr = floatArrayOf(r0, g0, b0)
+        val mx = max(arr[0], max(arr[1], arr[2]))
+        val mn = min(arr[0], min(arr[1], arr[2]))
+        if (mx > mn) {
+            for (i in 0..2) arr[i] = (arr[i] - mn) * s / (mx - mn)
+        } else {
+            arr = floatArrayOf(0f, 0f, 0f)
+        }
+        return Triple(arr[0], arr[1], arr[2])
+    }
+
+    /** Real alpha / luma track matte compositing in comp space. */
+    private fun drawMattedLayer(
+        parentCanvas: Canvas,
+        target: Bitmap, comp: Composition, layer: Layer, working: Bitmap,
+        t: com.aftereffects.mobilestudio.model.Transform, anchorX: Float, anchorY: Float,
+        alpha: Int, compTimeMs: Long
+    ) {
+        val cw = target.width
+        val ch = target.height
+
+        // Layer rendered in target space (same matrix as parent canvas)
+        val layerBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val lc = Canvas(layerBmp)
+        lc.setMatrix(parentCanvas.matrix)
+        lc.translate(t.positionX, t.positionY)
+        lc.rotate(t.rotation)
+        lc.scale(t.scaleX / 100f, t.scaleY / 100f)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        p.alpha = alpha
+        lc.drawBitmap(working, -anchorX, -anchorY, p)
+
+        // Matte layer rendered in target space
+        val matteLayer = comp.layers.find { it.id == layer.trackMatteLayerId }
+        if (matteLayer == null || !matteLayer.activeAt(compTimeMs)) {
+            // no matte source -> nothing visible (same as AE with missing matte)
+            layerBmp.recycle()
+            return
+        }
+        val mt = KeyframeEngine.evaluateTransform(matteLayer, compTimeMs)
+        val matteSrc = getLayerSourceBitmap(matteLayer, comp, compTimeMs - matteLayer.startTimeMs)
+        if (matteSrc == null) { layerBmp.recycle(); return }
+        var matteWorking = matteSrc.copy(Bitmap.Config.ARGB_8888, true)
+        if (matteLayer.masks.isNotEmpty()) matteWorking = applyMasks(matteWorking, matteLayer, compTimeMs)
+        if (matteLayer.effects.isNotEmpty()) matteWorking = EffectRenderer.applyEffects(matteWorking, matteLayer, compTimeMs, comp)
+
+        val matteBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val mc = Canvas(matteBmp)
+        mc.setMatrix(parentCanvas.matrix)
+        mc.translate(mt.positionX, mt.positionY)
+        mc.rotate(mt.rotation)
+        mc.scale(mt.scaleX / 100f, mt.scaleY / 100f)
+        val mAnchorX = if (matteLayer.transform.anchorX == 0f && !KeyframeEngine.hasKeyframes(matteLayer, PropertyType.ANCHOR_X)) matteWorking.width / 2f else mt.anchorX
+        val mAnchorY = if (matteLayer.transform.anchorY == 0f && !KeyframeEngine.hasKeyframes(matteLayer, PropertyType.ANCHOR_Y)) matteWorking.height / 2f else mt.anchorY
+        mc.drawBitmap(matteWorking, -mAnchorX, -mAnchorY, null)
+
+        // Apply matte to layer pixels
+        val lp = IntArray(cw * ch)
+        val mp = IntArray(cw * ch)
+        layerBmp.getPixels(lp, 0, cw, 0, 0, cw, ch)
+        matteBmp.getPixels(mp, 0, cw, 0, 0, cw, ch)
+        val type = layer.trackMatteType
+        for (i in lp.indices) {
+            val la = Color.alpha(lp[i])
+            if (la == 0) continue
+            val m = mp[i]
+            var mask = when (type) {
+                com.aftereffects.mobilestudio.model.TrackMatteType.ALPHA, com.aftereffects.mobilestudio.model.TrackMatteType.ALPHA_INVERTED ->
+                    Color.alpha(m) / 255f
+                else ->
+                    (0.299f * Color.red(m) + 0.587f * Color.green(m) + 0.114f * Color.blue(m)) / 255f * (Color.alpha(m) / 255f)
+            }
+            if (type == com.aftereffects.mobilestudio.model.TrackMatteType.ALPHA_INVERTED ||
+                type == com.aftereffects.mobilestudio.model.TrackMatteType.LUMA_INVERTED
+            ) mask = 1f - mask
+            val na = (la * mask).toInt().coerceIn(0, 255)
+            lp[i] = Color.argb(na, Color.red(lp[i]), Color.green(lp[i]), Color.blue(lp[i]))
+        }
+        layerBmp.setPixels(lp, 0, cw, 0, 0, cw, ch)
+        // Composite matted layer over target using normal source-over
+        val tc = Canvas(target)
+        tc.drawBitmap(layerBmp, 0f, 0f, null)
+        layerBmp.recycle()
+        matteBmp.recycle()
     }
 
     private fun blendModeToXfermode(mode: com.aftereffects.mobilestudio.model.BlendMode): PorterDuffXfermode? {
@@ -224,14 +473,30 @@ class RenderEngine(private val context: Context) {
             com.aftereffects.mobilestudio.model.BlendMode.DARKEN -> PorterDuffXfermode(PorterDuff.Mode.DARKEN)
             com.aftereffects.mobilestudio.model.BlendMode.LIGHTEN -> PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
             com.aftereffects.mobilestudio.model.BlendMode.OVERLAY -> PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
-            com.aftereffects.mobilestudio.model.BlendMode.SOFT_LIGHT -> null // approximate as overlay fallback
+            com.aftereffects.mobilestudio.model.BlendMode.SOFT_LIGHT -> null // manual per-pixel blend
             com.aftereffects.mobilestudio.model.BlendMode.HARD_LIGHT -> null
             com.aftereffects.mobilestudio.model.BlendMode.DIFFERENCE -> null
             com.aftereffects.mobilestudio.model.BlendMode.EXCLUSION -> PorterDuffXfermode(PorterDuff.Mode.XOR)
+            com.aftereffects.mobilestudio.model.BlendMode.HUE,
+            com.aftereffects.mobilestudio.model.BlendMode.SATURATION,
+            com.aftereffects.mobilestudio.model.BlendMode.COLOR,
+            com.aftereffects.mobilestudio.model.BlendMode.LUMINOSITY -> null // manual per-pixel blend
         }
     }
 
     private fun getLayerSourceBitmap(layer: Layer, comp: Composition, localTimeMs: Long): Bitmap? {
+        // Pre-composition layer: render the referenced nested composition
+        val precompId = layer.sourceCompositionId
+        if (precompId != null) {
+            if (renderDepth > 6) return null
+            val sub = compResolver?.invoke(precompId) ?: return createPlaceholder(layer, comp, "Pre-comp")
+            renderDepth++
+            try {
+                return renderFrame(sub, localTimeMs.coerceIn(0L, sub.durationMs), 1f)
+            } finally {
+                renderDepth--
+            }
+        }
         return when (layer.type) {
             LayerType.SOLID, LayerType.ADJUSTMENT -> createSolidBitmap(layer, comp)
             LayerType.IMAGE -> loadImageBitmap(layer)
@@ -419,8 +684,10 @@ class RenderEngine(private val context: Context) {
 
     private fun renderShapeBitmap(layer: Layer, comp: Composition): Bitmap {
         val sd = layer.shapeData ?: ShapeData()
-        val w = (comp.width * 0.4f).toInt().coerceAtLeast(200)
-        val h = (comp.height * 0.4f).toInt().coerceAtLeast(200)
+        val autoW = (comp.width * 0.4f).toInt().coerceAtLeast(200)
+        val autoH = (comp.height * 0.4f).toInt().coerceAtLeast(200)
+        val w = if (sd.width > 1f) sd.width.toInt().coerceAtLeast(2) else autoW
+        val h = if (sd.height > 1f) sd.height.toInt().coerceAtLeast(2) else autoH
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = sd.fillColor }

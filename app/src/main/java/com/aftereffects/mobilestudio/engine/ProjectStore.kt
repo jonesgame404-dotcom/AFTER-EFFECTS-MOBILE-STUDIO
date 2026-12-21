@@ -119,7 +119,7 @@ object ProjectStore {
             lastOpened = System.currentTimeMillis(),
             width = comp?.width ?: 1920,
             height = comp?.height ?: 1080,
-            fps = comp?.fps ?: 30
+            fps = (comp?.fps ?: 30f).toInt()
         ))
         saveRecents(context, recents)
     }
