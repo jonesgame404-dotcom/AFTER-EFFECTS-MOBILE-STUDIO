@@ -217,6 +217,7 @@
                 <ImageButton android:id="@+id/btn3dPrev" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_skip_prev" android:contentDescription="Prev" />
                 <ImageButton android:id="@+id/btn3dPlay" style="@style/AEToolButton" android:layout_width="34dp" android:layout_height="34dp" android:src="@drawable/ic_play" android:contentDescription="Play" />
                 <ImageButton android:id="@+id/btn3dNext" style="@style/AEToolButton" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_skip_next" android:contentDescription="Next" />
+                <TextView android:id="@+id/btn3dStop" android:layout_width="wrap_content" android:layout_height="26dp" android:layout_marginStart="4dp" android:background="@drawable/bg_button_dark" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:text="⏹ Stop" android:textColor="@color/ae_text_secondary" android:textSize="10sp" android:contentDescription="Stop and rewind" />
                 <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
                 <TextView android:id="@+id/txt3dTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:text="00:00:02:15" android:textColor="@color/ae_text" android:textSize="13sp" android:textStyle="bold" />
                 <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />

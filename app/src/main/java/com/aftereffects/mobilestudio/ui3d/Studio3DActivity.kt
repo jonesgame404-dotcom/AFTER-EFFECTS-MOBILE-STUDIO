@@ -120,7 +120,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                 handler.postDelayed(this, frameMs)
             } catch (_: Throwable) {
                 isPlaying = false
-                try { findViewById<TextView>(R.id.btn3dPlay).text = "▶" } catch (_: Throwable) {}
+                try { setPlayButtonState(false) } catch (_: Throwable) {}
             }
         }
     }
@@ -397,8 +397,21 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         super.onPause()
         isPlaying = false
         handler.removeCallbacks(playRunnable)
+        setPlayButtonState(false)
         try { glViewport.onPause() } catch (_: Throwable) {}
         try { ProjectStore.saveProject(this, project) } catch (_: Throwable) {}
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        // Back is one of the two intentional exits from 3D Studio (plus Home).
+        // Stop playback cleanly and preserve the project before leaving.
+        try {
+            isPlaying = false
+            handler.removeCallbacks(playRunnable)
+            ProjectStore.saveProject(this, project)
+        } catch (_: Throwable) {}
+        super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -684,6 +697,8 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
 
     private fun setupBottomControls() {
         findViewById<View>(R.id.btn3dPlay).setOnClickListener { togglePlay() }
+        findViewById<View>(R.id.btn3dPlay).setOnLongClickListener { stopPlayback(); true }
+        findViewById<View>(R.id.btn3dStop).setOnClickListener { stopPlayback() }
         findViewById<View>(R.id.btn3dPrev).setOnClickListener { stepFrame(-1) }
         findViewById<View>(R.id.btn3dNext).setOnClickListener { stepFrame(1) }
         findViewById<View>(R.id.btn3dAddKey).setOnClickListener { addKeyframeForSelected() }
@@ -1213,11 +1228,43 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         }
     }
 
+    private fun setPlayButtonState(playing: Boolean) {
+        try {
+            // btn3dPlay is an ImageButton — must set its icon, never cast it to TextView
+            findViewById<ImageButton>(R.id.btn3dPlay)?.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        } catch (_: Throwable) {}
+    }
+
     private fun togglePlay() {
-        isPlaying = !isPlaying
-        val btn = findViewById<TextView>(R.id.btn3dPlay)
-        btn.text = if (isPlaying) "⏸" else "▶"
-        if (isPlaying) handler.post(playRunnable) else handler.removeCallbacks(playRunnable)
+        try {
+            isPlaying = !isPlaying
+            setPlayButtonState(isPlaying)
+            if (isPlaying) {
+                // Play / Resume: continue from the current frame
+                handler.removeCallbacks(playRunnable)
+                handler.post(playRunnable)
+            } else {
+                // Pause: keep the current frame and scene pose
+                handler.removeCallbacks(playRunnable)
+            }
+        } catch (_: Throwable) {
+            // Never let a playback toggle crash the activity (that would exit 3D Studio)
+            isPlaying = false
+            handler.removeCallbacks(playRunnable)
+            setPlayButtonState(false)
+        }
+    }
+
+    private fun stopPlayback() {
+        isPlaying = false
+        handler.removeCallbacks(playRunnable)
+        setPlayButtonState(false)
+        comp.currentTimeMs = 0L
+        updateTime()
+        applyAnimationToScene()
+        glViewport.requestRender()
+        timeline.invalidate()
+        graph.invalidate()
     }
 
     private fun stepFrame(delta: Int) {
