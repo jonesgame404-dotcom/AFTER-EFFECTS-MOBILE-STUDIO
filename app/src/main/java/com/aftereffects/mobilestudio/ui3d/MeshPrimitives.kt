@@ -165,10 +165,10 @@ object MeshPrimitives {
             m.px.add(x); m.py.add(-h / 2); m.pz.add(y); m.uvU.add((x - minX) / dx); m.uvV.add((y - minY) / dy)
             bot.add(m.px.size - 1)
         }
-        // fan caps
-        for (i in 1 until n - 1) {
-            m.faces.addAll(listOf(top[0], top[i], top[i + 1]))
-            m.faces.addAll(listOf(bot[0], bot[i + 1], bot[i]))
+        // ear-clipped caps (handles concave shapes)
+        for (tri in earClip(poly)) {
+            m.faces.addAll(listOf(top[tri[0]], top[tri[1]], top[tri[2]]))
+            m.faces.addAll(listOf(bot[tri[0]], bot[tri[2]], bot[tri[1]]))
         }
         for (i in 0 until n) {
             val j = (i + 1) % n
@@ -207,7 +207,7 @@ object MeshPrimitives {
         return m
     }
 
-    /** 3D text: render glyphs to a Path, flatten, then extrude. */
+    /** 3D text: render glyphs to a Path, flatten, then extrude (ear-clipped caps, holes bridged). */
     fun text3D(text: String, size: Float = 1f, depth: Float = 0.18f, bold: Boolean = false): EditableMesh {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 256f
@@ -215,47 +215,202 @@ object MeshPrimitives {
         }
         val lines = text.split("\n")
         var maxW = 1f
-        val paths = ArrayList<Pair<android.graphics.Path, Float>>()
+        val paths = ArrayList<android.graphics.Path>()
         var yOff = 0f
         for (line in lines) {
             val sw = paint.measureText(line).coerceAtLeast(1f)
             maxW = max(maxW, sw)
             val p = android.graphics.Path()
             paint.getTextPath(line, 0, line.length, 0f, yOff, p)
-            paths.add(p to yOff)
+            paths.add(p)
             yOff += 320f
         }
         val scale = size / maxW
-        val polys = ArrayList<ArrayList<Pair<Float, Float>>>()
-        for ((p, _) in paths) {
+        // flatten contours and split into outer rings / holes by winding
+        data class Contour(val pts: ArrayList<Pair<Float, Float>>, val area: Float)
+        val contours = ArrayList<Contour>()
+        for (p in paths) {
             val measure = PathMeasure(p, true)
-            var contour = ArrayList<Pair<Float, Float>>()
-            // iterate all contours
             var more = true
             while (more) {
                 val len = measure.length
                 val steps = max(8, (len / 12f).toInt())
+                val pts = ArrayList<Pair<Float, Float>>()
                 for (i in 0..steps) {
                     val pos = FloatArray(2)
                     measure.getPosTan(len * i / steps, pos, null)
-                    contour.add(pos[0] * scale to -(pos[1] - yOff / 2f) * scale)
+                    pts.add(pos[0] * scale to -(pos[1] - yOff / 2f) * scale)
                 }
-                if (contour.size >= 3) polys.add(ArrayList(contour))
-                contour = ArrayList()
+                if (pts.size >= 3) {
+                    var a = 0f
+                    for (i in pts.indices) {
+                        val c = pts[i]; val d = pts[(i + 1) % pts.size]
+                        a += c.first * d.second - d.first * c.second
+                    }
+                    contours.add(Contour(pts, a / 2f))
+                }
                 more = measure.nextContour()
             }
         }
-        if (polys.isEmpty()) return cube(size, size, depth)
+        if (contours.isEmpty()) return cube(size, size, depth)
+        val outers = contours.filter { it.area >= 0f }.map { it.pts }
+        val holes = contours.filter { it.area < 0f }.map { it.pts }
+        val merged = bridgeHoles(if (outers.isEmpty()) contours[0].pts else outers[0], holes)
         val m = builder()
-        for (poly in polys) {
-            if (poly.size < 3) continue
-            val sub = extrude2D(poly, depth)
+        if (outers.size <= 1) {
+            val sub = extrude2DTriangulated(merged, depth)
             val off = m.px.size
             m.px.addAll(sub.px); m.py.addAll(sub.py); m.pz.addAll(sub.pz)
             m.uvU.addAll(sub.uvU); m.uvV.addAll(sub.uvV)
             for (f in sub.faces) m.faces.add(f + off)
+        } else {
+            // multiple outer rings (separate glyphs or lines): extrude each with its holes
+            for (ring in outers) {
+                val subHoles = holes.filter { h -> pointInPoly(h[0].first, h[0].second, ring) }
+                val mergedRing = bridgeHoles(ring, subHoles)
+                val sub = extrude2DTriangulated(mergedRing, depth)
+                val off = m.px.size
+                m.px.addAll(sub.px); m.py.addAll(sub.py); m.pz.addAll(sub.pz)
+                m.uvU.addAll(sub.uvU); m.uvV.addAll(sub.uvV)
+                for (f in sub.faces) m.faces.add(f + off)
+            }
         }
         return m
+    }
+
+    private fun pointInPoly(x: Float, y: Float, poly: List<Pair<Float, Float>>): Boolean {
+        var inside = false
+        var j = poly.size - 1
+        for (i in poly.indices) {
+            val xi = poly[i].first; val yi = poly[i].second
+            val xj = poly[j].first; val yj = poly[j].second
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi + 1e-12f) + xi) inside = !inside
+            j = i
+        }
+        return inside
+    }
+
+    /** Merge hole rings into the outer ring via non-crossing bridge edges. */
+    private fun bridgeHoles(outer0: ArrayList<Pair<Float, Float>>, holes: List<ArrayList<Pair<Float, Float>>>): ArrayList<Pair<Float, Float>> {
+        var outer = ArrayList(outer0)
+        val pending = holes.sortedByDescending { h -> h.maxOf { it.first } }
+        for (hole in pending) {
+            // rightmost hole vertex
+            var pi = 0
+            for (i in hole.indices) if (hole[i].first > hole[pi].first) pi = i
+            val p = hole[pi]
+            // find nearest outer vertex with clear line of sight
+            var bestQ = -1; var bestD = Float.MAX_VALUE
+            for (i in outer.indices) {
+                val q = outer[i]
+                val d = (q.first - p.first) * (q.first - p.first) + (q.second - p.second) * (q.second - p.second)
+                if (d >= bestD) continue
+                var blocked = false
+                // test against outer edges
+                for (e in outer.indices) {
+                    val a = outer[e]; val b = outer[(e + 1) % outer.size]
+                    if (segIntersect(p, q, a, b)) { blocked = true; break }
+                }
+                if (!blocked) {
+                    for (e in hole.indices) {
+                        val a = hole[e]; val b = hole[(e + 1) % hole.size]
+                        if (a != p && b != p && segIntersect(p, q, a, b)) { blocked = true; break }
+                    }
+                }
+                if (!blocked) { bestD = d; bestQ = i }
+            }
+            if (bestQ < 0) continue // skip pathological hole
+            // splice: outer[..Q] + hole[P..] + hole[..P] + outer[Q..]
+            val merged = ArrayList<Pair<Float, Float>>(outer.size + hole.size + 2)
+            for (i in 0..bestQ) merged.add(outer[i])
+            for (k in hole.indices) merged.add(hole[(pi + k) % hole.size])
+            merged.add(hole[pi])
+            for (i in bestQ until outer.size) merged.add(outer[i])
+            outer = merged
+        }
+        return outer
+    }
+
+    private fun segIntersect(p1: Pair<Float, Float>, p2: Pair<Float, Float>, p3: Pair<Float, Float>, p4: Pair<Float, Float>): Boolean {
+        fun cross(ox: Float, oy: Float, ax: Float, ay: Float, bx: Float, by: Float) = (ax - ox) * (by - oy) - (ay - oy) * (bx - ox)
+        val d1 = cross(p3.first, p3.second, p4.first, p4.second, p1.first, p1.second)
+        val d2 = cross(p3.first, p3.second, p4.first, p4.second, p2.first, p2.second)
+        val d3 = cross(p1.first, p1.second, p2.first, p2.second, p3.first, p3.second)
+        val d4 = cross(p1.first, p1.second, p2.first, p2.second, p4.first, p4.second)
+        return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))
+    }
+
+    /** Extrude a (possibly concave, hole-bridged) ring using ear-clipped caps. */
+    private fun extrude2DTriangulated(poly: List<Pair<Float, Float>>, h: Float): EditableMesh {
+        val m = builder()
+        val n = poly.size
+        if (n < 3) return m
+        var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        poly.forEach { (x, y) -> minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
+        val dx = (maxX - minX).coerceAtLeast(1e-4f); val dy = (maxY - minY).coerceAtLeast(1e-4f)
+        val top = ArrayList<Int>(); val bot = ArrayList<Int>()
+        for ((x, y) in poly) {
+            m.px.add(x); m.py.add(h / 2); m.pz.add(y); m.uvU.add((x - minX) / dx); m.uvV.add((y - minY) / dy)
+            top.add(m.px.size - 1)
+            m.px.add(x); m.py.add(-h / 2); m.pz.add(y); m.uvU.add((x - minX) / dx); m.uvV.add((y - minY) / dy)
+            bot.add(m.px.size - 1)
+        }
+        for (tri in earClip(poly)) {
+            m.faces.addAll(listOf(top[tri[0]], top[tri[1]], top[tri[2]]))
+            m.faces.addAll(listOf(bot[tri[0]], bot[tri[2]], bot[tri[1]]))
+        }
+        for (i in 0 until n) {
+            val j = (i + 1) % n
+            m.faces.addAll(listOf(top[j], bot[j], bot[i]))
+            m.faces.addAll(listOf(top[j], bot[i], top[i]))
+        }
+        return m
+    }
+
+    /** Ear-clipping triangulation of a simple polygon (CCW or CW). */
+    private fun earClip(poly: List<Pair<Float, Float>>): List<IntArray> {
+        val idx = ArrayList<Int>((0 until poly.size).toMutableList())
+        // ensure CCW
+        var area = 0f
+        for (i in poly.indices) {
+            val c = poly[i]; val d = poly[(i + 1) % poly.size]
+            area += c.first * d.second - d.first * c.second
+        }
+        if (area < 0) idx.reverse()
+        val tris = ArrayList<IntArray>()
+        var guard = 0
+        while (idx.size > 3 && guard++ < poly.size * poly.size + 16) {
+            var clipped = false
+            for (k in idx.indices) {
+                val i0 = idx[(k + idx.size - 1) % idx.size]
+                val i1 = idx[k]
+                val i2 = idx[(k + 1) % idx.size]
+                val a = poly[i0]; val b = poly[i1]; val c = poly[i2]
+                val cross = (b.first - a.first) * (c.second - a.second) - (b.second - a.second) * (c.first - a.first)
+                if (cross <= 1e-9f) continue // reflex or degenerate
+                var contains = false
+                for (j in idx) {
+                    if (j == i0 || j == i1 || j == i2) continue
+                    val p = poly[j]
+                    val d1 = (b.first - a.first) * (p.second - a.second) - (b.second - a.second) * (p.first - a.first)
+                    val d2 = (c.first - b.first) * (p.second - b.second) - (c.second - b.second) * (p.first - b.first)
+                    val d3 = (a.first - c.first) * (p.second - c.second) - (a.second - c.second) * (p.first - c.first)
+                    if (d1 >= -1e-9f && d2 >= -1e-9f && d3 >= -1e-9f) { contains = true; break }
+                }
+                if (contains) continue
+                tris.add(intArrayOf(i0, i1, i2))
+                idx.removeAt(k)
+                clipped = true
+                break
+            }
+            if (!clipped) {
+                // degenerate ring — fan from first vertex to avoid stall
+                val a = idx.removeAt(0)
+                if (idx.size >= 2) tris.add(intArrayOf(a, idx[0], idx[1]))
+            }
+        }
+        if (idx.size == 3) tris.add(intArrayOf(idx[0], idx[1], idx[2]))
+        return tris
     }
 
     /** Tube swept along a smooth spline through the given control points. */

@@ -603,31 +603,42 @@ class Studio3DToolbox(
     }
 
     private fun performBoolean(obj: SceneObject3D, other: SceneObject3D, op: Int) {
-        try {
-            val emA = editMeshes[obj.id] ?: EditableMesh.fromMeshData(obj.mesh!!)
-            val emB = EditableMesh.fromMeshData(other.mesh!!)
-            // move B into A's local space
-            val mA = buildModel(obj, obj.mesh!!)
-            val mB = buildModel(other, other.mesh!!)
-            val invA = FloatArray(16)
-            Matrix.invertM(invA, 0, mA, 0)
-            val bToA = FloatArray(16)
-            Matrix.multiplyMM(bToA, 0, invA, 0, mB, 0)
-            for (i in 0 until emB.vertexCount) {
-                val r = FloatArray(4)
-                Matrix.multiplyMV(r, 0, bToA, 0, floatArrayOf(emB.px[i], emB.py[i], emB.pz[i], 1f), 0)
-                emB.px[i] = r[0]; emB.py[i] = r[1]; emB.pz[i] = r[2]
-            }
-            val result = emA.booleanOp(emB, op)
-            editMeshes[obj.id] = result
-            commitMesh(obj)
-            host.pushUndo()
-            updateOverlays()
-            glViewport.requestRender()
-            toast("Boolean applied: ${result.triangleCount} triangles")
-        } catch (t: Throwable) {
-            toast("Boolean failed: ${t.message}")
+        toast("Boolean running…")
+        val emA = editMeshes[obj.id] ?: EditableMesh.fromMeshData(obj.mesh!!)
+        val emB = EditableMesh.fromMeshData(other.mesh!!)
+        // move B into A's local space
+        val mA = buildModel(obj, obj.mesh!!)
+        val mB = buildModel(other, other.mesh!!)
+        val invA = FloatArray(16)
+        Matrix.invertM(invA, 0, mA, 0)
+        val bToA = FloatArray(16)
+        Matrix.multiplyMM(bToA, 0, invA, 0, mB, 0)
+        for (i in 0 until emB.vertexCount) {
+            val r = FloatArray(4)
+            Matrix.multiplyMV(r, 0, bToA, 0, floatArrayOf(emB.px[i], emB.py[i], emB.pz[i], 1f), 0)
+            emB.px[i] = r[0]; emB.py[i] = r[1]; emB.pz[i] = r[2]
         }
+        Thread {
+            try {
+                val result = emA.booleanOp(emB, op)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try {
+                        editMeshes[obj.id] = result
+                        commitMesh(obj)
+                        host.pushUndo()
+                        updateOverlays()
+                        glViewport.requestRender()
+                        toast("Boolean applied: ${result.triangleCount} triangles")
+                    } catch (t: Throwable) {
+                        toast("Boolean apply failed: ${t.message}")
+                    }
+                }
+            } catch (t: Throwable) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    toast("Boolean failed: ${t.message}")
+                }
+            }
+        }.start()
     }
 
     private fun transformSelectionDialog() {
