@@ -137,8 +137,8 @@ object MediaImporter {
                     override fun onHeaderDecoded(decoder: android.graphics.ImageDecoder, info: android.graphics.ImageDecoder.ImageInfo, source: android.graphics.ImageDecoder.Source) {
                         decoder.isMutableRequired = true
                         val sz = info.size
-                        val iw = sz.width
-                        val ih = sz.height
+                        val iw = sz.width.toInt()
+                        val ih = sz.height.toInt()
                         if (iw > MAX_DIM || ih > MAX_DIM) {
                             val s = max(iw, ih) / MAX_DIM
                             decoder.setTargetSampleSize(s.coerceAtLeast(1))
