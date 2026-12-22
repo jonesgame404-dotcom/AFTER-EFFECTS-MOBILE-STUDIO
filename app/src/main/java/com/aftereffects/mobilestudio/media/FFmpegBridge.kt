@@ -61,8 +61,8 @@ object FFmpegBridge {
                     "video" -> {
                         if (!hasV) {
                             hasV = true
-                            w = s.width ?: 0
-                            h = s.height ?: 0
+                            w = (s.width ?: 0L).toInt()
+                            h = (s.height ?: 0L).toInt()
                             vc = s.codec ?: ""
                         }
                     }

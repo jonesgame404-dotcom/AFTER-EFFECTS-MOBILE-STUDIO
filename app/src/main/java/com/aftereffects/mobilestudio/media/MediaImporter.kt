@@ -136,11 +136,12 @@ object MediaImporter {
                 val drawable = android.graphics.ImageDecoder.decodeDrawable(src, object : android.graphics.ImageDecoder.OnHeaderDecodedListener {
                     override fun onHeaderDecoded(decoder: android.graphics.ImageDecoder, info: android.graphics.ImageDecoder.ImageInfo, source: android.graphics.ImageDecoder.Source) {
                         decoder.isMutableRequired = true
-                        val iw = info.width
-                        val ih = info.height
+                        val sz = info.size
+                        val iw = sz.width
+                        val ih = sz.height
                         if (iw > MAX_DIM || ih > MAX_DIM) {
                             val s = max(iw, ih) / MAX_DIM
-                            decoder.setTargetSampleSize(s.toInt().coerceAtLeast(1))
+                            decoder.setTargetSampleSize(s.coerceAtLeast(1))
                         }
                     }
                 })
