@@ -84,6 +84,6 @@ A GitHub Actions workflow (`.github/workflows/build-apk.yml`) also builds the de
 - Formats that cannot be supported: RealMedia (RA/RM), DRM-protected content, SWF — no viable open decoder path on Android
 
 ### Testing
-- 34 JVM unit tests (format magic-byte sniffing, resolution, coverage of every requested format) run in CI on every build — all passing
+- 27 JVM unit tests (format magic-byte sniffing, resolution, coverage of every requested format) run in CI on every build — all passing
 - CI compiles the full import/playback/export pipeline (Kotlin + GL + FFmpeg binding)
 - Device playback must be verified on hardware; the build sandbox has no Android device
