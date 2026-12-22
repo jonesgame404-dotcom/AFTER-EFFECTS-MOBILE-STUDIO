@@ -38,8 +38,8 @@ Calculating task graph as no cached configuration is available for tasks: :app:t
 > Task :app:preBuild UP-TO-DATE
 > Task :app:preDebugBuild UP-TO-DATE
 > Task :app:checkKotlinGradlePluginConfigurationErrors
-> Task :app:generateDebugResValues
 > Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
 > Task :app:generateDebugResources
 > Task :app:mapDebugSourceSetPaths
 > Task :app:dataBindingMergeDependencyArtifactsDebug
@@ -50,30 +50,27 @@ Calculating task graph as no cached configuration is available for tasks: :app:t
 > Task :app:preDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompileDebugUnitTest
 > Task :app:processDebugMainManifest
+> Task :app:packageDebugResources
 > Task :app:processDebugManifest
 > Task :app:processDebugManifestForPackage
-> Task :app:packageDebugResources
 > Task :app:parseDebugLocalResources
 > Task :app:mergeDebugResources
 > Task :app:dataBindingGenBaseClassesDebug
 > Task :app:processDebugResources
-> Task :app:compileDebugKotlin
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/FFmpegBridge.kt:31:89 Unresolved reference: LogLevel
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/FFmpegBridge.kt:63:50 Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public fun String.toIntOrNull(): Int? defined in kotlin.text
-public fun String.toIntOrNull(radix: Int): Int? defined in kotlin.text
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/FFmpegBridge.kt:64:51 Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public fun String.toIntOrNull(): Int? defined in kotlin.text
-public fun String.toIntOrNull(radix: Int): Int? defined in kotlin.text
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaFormats.kt:43:101 Unresolved reference: FFmpeg
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:138:30 Unresolved reference: width
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:138:54 Unresolved reference: height
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:139:42 Unresolved reference: width
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:139:54 Unresolved reference: height
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/ui3d/MediaStudio.kt:185:54 Unresolved reference: selectedObjectId
 
 > Task :app:compileDebugKotlin FAILED
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797922405882.json
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/FFmpegBridge.kt:64:33 Type mismatch: inferred type is Long but Int was expected
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/FFmpegBridge.kt:65:33 Type mismatch: inferred type is Long but Int was expected
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:139:39 Unresolved reference: width
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:140:39 Unresolved reference: height
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:142:37 Overload resolution ambiguity: 
+public inline fun max(a: Double, b: Double): Double defined in kotlin.math
+public inline fun max(a: Float, b: Float): Float defined in kotlin.math
+public inline fun max(a: Int, b: Int): Int defined in kotlin.math
+public inline fun max(a: Long, b: Long): Long defined in kotlin.math
+public inline fun max(a: UInt, b: UInt): UInt defined in kotlin.math
+public inline fun max(a: ULong, b: ULong): ULong defined in kotlin.math
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797922816023.json
 
 FAILURE: Build failed with an exception.
 
@@ -282,7 +279,7 @@ Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilat
 	... 2 more
 
 
-BUILD FAILED in 1m 41s
+BUILD FAILED in 1m 23s
 20 actionable tasks: 20 executed
 Configuration cache entry stored.
 === BUILD OUTPUT ===
