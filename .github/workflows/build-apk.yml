@@ -39,6 +39,15 @@ jobs:
           yes | sdkmanager --licenses || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Run unit tests
+        run: |
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          set +e
+          gradle :app:testDebugUnitTest --stacktrace 2>&1 | tee test-output.txt
+          STATUS=${PIPESTATUS[0]}
+          tail -60 test-output.txt
+          exit $STATUS
+
       - name: Build debug APK
         id: build
         run: |

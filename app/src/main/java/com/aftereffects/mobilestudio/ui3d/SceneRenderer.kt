@@ -152,6 +152,12 @@ class Scene3DState {
     @Volatile var overlayPoints: FloatArray? = null     // xyz per point
     @Volatile var overlayPointSize: Float = 8f
 
+    // Media: fullscreen background (image texture or video external texture)
+    @Volatile var backgroundTextureId: Int = 0
+    @Volatile var backgroundVideoTextureId: Int = 0
+    @Volatile var backgroundAlpha: Float = 1f
+    @Volatile var backgroundFit: Int = 0 // 0 fit, 1 fill, 2 stretch
+
     @Volatile var objects: List<SceneObject3D> = emptyList()
     var currentTimeMs: Long = 0L
 
@@ -186,6 +192,13 @@ data class SceneObject3D(
     var texturePath: String? = null,
     var normalPath: String? = null,
     var smoothShaded: Boolean = false,
+    // media
+    var videoTextureId: Int = 0,     // GL external-OES texture for video layers
+    var textureHasAlpha: Boolean = false,
+    var textureRotation: Float = 0f,
+    var textureFlipH: Boolean = false,
+    var textureFlipV: Boolean = false,
+    var textureCrop: FloatArray = floatArrayOf(0f, 0f, 1f, 1f), // l,t,r,b normalized
     // lights / cameras
     var lightType: Int = 0,          // 0 point, 1 spot, 2 directional, 3 area
     var lightColor: Int = 0xFFFFFF,

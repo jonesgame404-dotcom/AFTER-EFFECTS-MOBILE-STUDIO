@@ -1,5 +1,6 @@
 package com.aftereffects.mobilestudio.ui3d
 
+import android.app.ProgressDialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -15,6 +16,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.aftereffects.mobilestudio.R
 import com.aftereffects.mobilestudio.engine.*
+import com.aftereffects.mobilestudio.export.Media3DExporter
 import com.aftereffects.mobilestudio.model.*
 import com.aftereffects.mobilestudio.ui.GraphEditorView
 import com.aftereffects.mobilestudio.ui.TimelineView
@@ -48,6 +50,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
 
     // 3D modelling toolbox + edited mesh store (persists in-session; saved to disk on Save)
     private lateinit var toolbox: Studio3DToolbox
+    private lateinit var mediaStudio: MediaStudio
     private val editedMeshes = HashMap<String, MeshData>()
     private var playbackSpeed = 1f
     private var loopPlayback = true
@@ -57,6 +60,24 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         if (uri != null) {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
             import3DModel(uri)
+        }
+    }
+
+    private val imageImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+            try { mediaStudio.importImageTracked(uri) } catch (t: Throwable) {
+                Toast.makeText(this, "Image import failed: ${t.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private val videoImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+            try { mediaStudio.importVideo(uri) } catch (t: Throwable) {
+                Toast.makeText(this, "Video import failed: ${t.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -148,6 +169,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                 }
                 updateTime()
                 applyAnimationToScene()
+                try { mediaStudio.onTick(comp.currentTimeMs, true) } catch (_: Throwable) {}
                 glViewport.requestRender()
                 timeline.invalidate()
                 graph.invalidate()
@@ -172,6 +194,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         timeText = findViewById(R.id.txt3dTime)
 
         scene = Scene3DState()
+        glViewport.setPreserveEGLContextOnPause(true) // keep media GL textures across pause/resume
         glViewport.setSceneState(scene)
         timeline.listener = this
 
@@ -202,6 +225,22 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             try { toolbox.handleLongPress(x, y, glViewport.width, glViewport.height) } catch (_: Throwable) {}
         }
 
+        mediaStudio = MediaStudio(this, scene, glViewport, object : MediaStudio.Host {
+            override fun currentComp(): Composition = comp
+            override fun refreshPanels() {
+                rebuildSceneFromComp()
+                buildLayersList()
+                buildPropertiesPanel()
+                timeline.invalidate()
+                glViewport.requestRender()
+            }
+            override fun pushUndo() = pushUndoState()
+            override fun selectObject(id: String?) {
+                selectedObjectId = id
+                scene.selectedObjectId = id
+            }
+        })
+
         initProject()
         setupTopBar()
         setupViewportControls()
@@ -211,6 +250,23 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         buildPropertiesPanel()
         findViewById<View>(R.id.btnAddCamera3d).setOnClickListener { addCamera() }
         findViewById<View>(R.id.btnAddLight3d).setOnClickListener { addLight() }
+        findViewById<View>(R.id.btnImportImage3d).setOnClickListener {
+            try { imageImportLauncher.launch(arrayOf("*/*")) } catch (t: Throwable) {
+                Toast.makeText(this, "Cannot open image picker: ${t.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+        findViewById<View>(R.id.btnImportVideo3d).setOnClickListener {
+            try { videoImportLauncher.launch(arrayOf("*/*")) } catch (t: Throwable) {
+                Toast.makeText(this, "Cannot open video picker: ${t.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+        findViewById<View>(R.id.btnFormats3d).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Supported media formats")
+                .setMessage(mediaStudio.supportedFormatsText())
+                .setPositiveButton("OK", null)
+                .show()
+        }
         applyAnimationToScene()
         glViewport.requestRender()
         setupWorkspacePanels()
@@ -459,6 +515,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         isPlaying = false
         handler.removeCallbacks(playRunnable)
         setPlayButtonState(false)
+        try { mediaStudio.controller.pauseAll() } catch (_: Throwable) {}
         try { glViewport.onPause() } catch (_: Throwable) {}
         try { ProjectStore.saveProject(this, project) } catch (_: Throwable) {}
     }
@@ -478,6 +535,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     override fun onDestroy() {
         isPlaying = false
         handler.removeCallbacks(playRunnable)
+        try { mediaStudio.releaseAll() } catch (_: Throwable) {}
         super.onDestroy()
     }
 
@@ -575,11 +633,16 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                     lightPower = ld.intensity,
                     lightRange = ld.range
                 ))
+            } else if (layer.type == LayerType.IMAGE || layer.type == LayerType.VIDEO) {
+                try {
+                    mediaStudio.buildSceneObjectFor(layer)?.let { newObjs.add(it) }
+                } catch (_: Throwable) {}
             }
         }
         scene.objects = newObjs
         scene.selectedObjectId = selectedObjectId
         applyAnimationToScene()
+        try { if (::mediaStudio.isInitialized) mediaStudio.syncMediaLayers() } catch (_: Throwable) {}
         timeline.setComposition(comp)
         timeline.selectedLayerId = selectedObjectId
         graph.setData(comp, getSelectedLayer(), PropertyType.ROTATION_Y)
@@ -1295,6 +1358,107 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             addActionRow("Measurements: ${sizeText(obj)}", "Frame") { toolbox.focusSelected() }
         }
 
+        if (layer.type == LayerType.IMAGE || layer.type == LayerType.VIDEO) {
+            addDivider()
+            addSectionTitle("Media")
+            val md = layer.mediaData
+            val kindLabel = if (md == null) "?" else "${md.format.uppercase()} · ${md.width}×${md.height}" +
+                    (if (md.kind == "video") " · ${md.durationMs / 1000}s" else "") +
+                    (if (md.hasAlpha) " · alpha" else "") +
+                    (if (md.role == MediaStudio.BG_LAYER_ROLE) " · background" else "")
+            addActionRow(kindLabel, "Info") {
+                AlertDialog.Builder(this).setTitle("Media info").setMessage(
+                    "Format: ${md?.format}\nSize: ${md?.width}×${md?.height}\n" +
+                    "Duration: ${md?.durationMs ?: 0} ms\nAlpha: ${md?.hasAlpha}\n" +
+                    "Role: ${md?.role}\nFile: ${md?.playbackPath}"
+                ).setPositiveButton("OK", null).show()
+            }
+            addSliderRow("Opacity", 0f, 100f, (obj?.opacity ?: 1f) * 100f) { v ->
+                obj?.opacity = v / 100f; glViewport.requestRender()
+            }
+            addActionRow("Fit: ${md?.fitMode ?: "fit"}", "Cycle") {
+                md?.let {
+                    it.fitMode = when (it.fitMode) { "fit" -> "fill"; "fill" -> "stretch"; else -> "fit" }
+                    buildPropertiesPanel(); glViewport.requestRender()
+                }
+            }
+            addActionRow("Rotate 90°", "Apply") {
+                md?.let {
+                    it.rotationDeg = (it.rotationDeg + 90f) % 360f
+                    obj?.textureRotation = it.rotationDeg
+                    glViewport.requestRender(); pushUndoState()
+                }
+            }
+            addActionRow("Flip H / Flip V", "Flip H") {
+                md?.let {
+                    it.flipH = !it.flipH
+                    obj?.textureFlipH = it.flipH
+                    glViewport.requestRender(); pushUndoState()
+                }
+            }
+            addActionRow("Flip V", "Apply") {
+                md?.let {
+                    it.flipV = !it.flipV
+                    obj?.textureFlipV = it.flipV
+                    glViewport.requestRender(); pushUndoState()
+                }
+            }
+            addActionRow("Reset crop", "Reset") {
+                md?.let {
+                    it.cropLeft = 0f; it.cropTop = 0f; it.cropRight = 1f; it.cropBottom = 1f
+                    obj?.textureCrop = floatArrayOf(0f, 0f, 1f, 1f)
+                    glViewport.requestRender()
+                }
+            }
+            addActionRow(if (md?.role == MediaStudio.BG_LAYER_ROLE) "Use as 3D plane" else "Use as scene background", "Switch") {
+                md?.let {
+                    it.role = if (it.role == MediaStudio.BG_LAYER_ROLE) MediaStudio.PLANE_LAYER_ROLE else MediaStudio.BG_LAYER_ROLE
+                    pushUndoState()
+                    rebuildSceneFromComp(); buildLayersList(); buildPropertiesPanel(); glViewport.requestRender()
+                }
+            }
+            if (layer.type == LayerType.VIDEO && md != null) {
+                addSliderRow("Volume", 0f, 100f, md.volume * 100f) { v ->
+                    md.volume = v / 100f
+                    mediaStudio.controller.setVolume(layer.id, md.volume, md.muted)
+                }
+                addActionRow(if (md.muted) "Muted" else "Audio on", "Mute") {
+                    md.muted = !md.muted
+                    mediaStudio.controller.setVolume(layer.id, md.volume, md.muted)
+                    buildPropertiesPanel()
+                }
+                addSliderRow("Speed", 25f, 400f, md.playbackSpeed * 100f) { v ->
+                    md.playbackSpeed = v / 100f
+                    mediaStudio.controller.setSpeed(layer.id, md.playbackSpeed)
+                }
+                addActionRow(if (md.loop) "Loop: ON" else "Loop: OFF", "Toggle") {
+                    md.loop = !md.loop
+                    mediaStudio.controller.handles[layer.id]?.player?.repeatMode =
+                        if (md.loop) androidx.media3.common.Player.REPEAT_MODE_ALL else androidx.media3.common.Player.REPEAT_MODE_OFF
+                    buildPropertiesPanel()
+                }
+                addSliderRow("Trim in (ms)", 0f, (md.durationMs.coerceAtLeast(1000L)).toFloat(), layer.inPointMs.toFloat()) { v ->
+                    layer.inPointMs = v.toLong().coerceIn(0L, (layer.outPointMs - 100L).coerceAtLeast(0L))
+                }
+                addSliderRow("Trim out (ms)", 0f, (md.durationMs.coerceAtLeast(1000L)).toFloat(), layer.outPointMs.toFloat()) { v ->
+                    val maxOut = md.durationMs.coerceAtLeast(layer.inPointMs + 200L)
+                    layer.outPointMs = v.toLong().coerceIn(layer.inPointMs + 100L, maxOut)
+                }
+                addActionRow("Thumbnail: ${if (md.thumbPath != null) "generated" else "none"}", "View") {
+                    md.thumbPath?.let { p ->
+                        try {
+                            val bmp = android.graphics.BitmapFactory.decodeFile(p)
+                            if (bmp != null) {
+                                val iv = android.widget.ImageView(this)
+                                iv.setImageBitmap(bmp)
+                                AlertDialog.Builder(this).setTitle(layer.name).setView(iv).setPositiveButton("OK", null).show()
+                            } else Toast.makeText(this, "Thumbnail missing", Toast.LENGTH_SHORT).show()
+                        } catch (_: Throwable) {}
+                    } ?: Toast.makeText(this, "No thumbnail", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         if (layer.type == LayerType.CAMERA) {
             addDivider()
             addSectionTitle("Camera")
@@ -1537,6 +1701,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             } else {
                 // Pause: keep the current frame and scene pose
                 handler.removeCallbacks(playRunnable)
+                try { mediaStudio.onTick(comp.currentTimeMs, false) } catch (_: Throwable) {}
             }
         } catch (_: Throwable) {
             // Never let a playback toggle crash the activity (that would exit 3D Studio)
@@ -1553,6 +1718,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         comp.currentTimeMs = 0L
         updateTime()
         applyAnimationToScene()
+        try { mediaStudio.onStop() } catch (_: Throwable) {}
         glViewport.requestRender()
         timeline.invalidate()
         graph.invalidate()
@@ -1560,7 +1726,9 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
 
     private fun stepFrame(delta: Int) {
         comp.currentTimeMs = (comp.currentTimeMs + delta * comp.frameDurationMs()).coerceIn(0L, comp.durationMs)
-        updateTime(); applyAnimationToScene(); glViewport.requestRender(); timeline.invalidate(); graph.invalidate(); buildPropertiesPanelIfLight()
+        updateTime(); applyAnimationToScene()
+        try { mediaStudio.onStep(comp.currentTimeMs) } catch (_: Throwable) {}
+        glViewport.requestRender(); timeline.invalidate(); graph.invalidate(); buildPropertiesPanelIfLight()
     }
 
     private fun buildPropertiesPanelIfLight() {
@@ -1859,13 +2027,110 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
     }
 
     private fun showExportDialog() {
-        val opts = arrayOf("Save Project (.aemobile)", "Export snapshot info")
+        val opts = arrayOf(
+            "Export Still Image (PNG / JPG / WebP)…",
+            "Export Video (MP4 / WebM)…",
+            "Export Scene as OBJ…",
+            "Save Project (.aemobile)",
+            "Supported media formats"
+        )
         AlertDialog.Builder(this).setTitle("Export / Save").setItems(opts) { _, i ->
             when (i) {
-                0 -> { try { ProjectStore.saveProject(this, project); Toast.makeText(this, "Project saved", Toast.LENGTH_SHORT).show() } catch (e: Throwable) { Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show() } }
-                1 -> { Toast.makeText(this, "3D scene has ${scene.objects.size} objects. Use editor export for full video render.", Toast.LENGTH_LONG).show() }
+                0 -> showStillExportDialog()
+                1 -> showVideoExportDialog()
+                2 -> toolbox.exportObj(null, sceneOnly = true)
+                3 -> { try { persistEditedMeshesToDisk(); ProjectStore.saveProject(this, project); Toast.makeText(this, "Project saved", Toast.LENGTH_SHORT).show() } catch (e: Throwable) { Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show() } }
+                4 -> AlertDialog.Builder(this).setTitle("Supported media formats").setMessage(mediaStudio.supportedFormatsText()).setPositiveButton("OK", null).show()
             }
         }.show()
+    }
+
+    private fun exportFrameSource(): Media3DExporter.FrameSource = object : Media3DExporter.FrameSource {
+        override fun applyTime(tMs: Long) {
+            comp.currentTimeMs = tMs
+            applyAnimationToScene()
+            try { mediaStudio.onStep(tMs) } catch (_: Throwable) {}
+            updateTime()
+        }
+        override fun durationMs(): Long = comp.durationMs
+    }
+
+    private fun showStillExportDialog() {
+        val formats = arrayOf("PNG", "PNG (transparent)", "JPG", "WebP", "WebP (transparent)")
+        AlertDialog.Builder(this).setTitle("Still image format").setItems(formats) { _, i ->
+            val fmt = when (i) {
+                0 -> "png"; 1 -> "png"; 2 -> "jpg"; 3 -> "webp"; else -> "webp_lossless"
+            }
+            val transparent = i == 1 || i == 4
+            val ext = if (fmt.startsWith("webp")) "webp" else fmt
+            val dst = File(File(filesDir, "exports").apply { mkdirs() }, "still_${System.currentTimeMillis()}.$ext")
+            val exporter = Media3DExporter(glViewport, glViewport.renderer)
+            Toast.makeText(this, "Rendering still…", Toast.LENGTH_SHORT).show()
+            exporter.captureStill(exportFrameSource(), comp.currentTimeMs, fmt, 92, transparent, dst) { res ->
+                when (res) {
+                    is Media3DExporter.ExportResult.Done -> {
+                        Toast.makeText(this, "Saved: ${res.file.absolutePath}", Toast.LENGTH_LONG).show()
+                        mediaStudio.rememberFile(res.file)
+                    }
+                    is Media3DExporter.ExportResult.Error -> Toast.makeText(this, "Export failed: ${res.message}", Toast.LENGTH_LONG).show()
+                    else -> {}
+                }
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showVideoExportDialog() {
+        val formats = arrayOf("MP4 (H.264)", "MP4 (H.265)", "WebM (VP9)")
+        AlertDialog.Builder(this).setTitle("Video format").setItems(formats) { _, fi ->
+            val res = arrayOf("1280×720", "1920×1080", "3840×2160")
+            AlertDialog.Builder(this).setTitle("Resolution").setItems(res) { _, ri ->
+                val fpsOpts = arrayOf("24 fps", "30 fps", "60 fps")
+                AlertDialog.Builder(this).setTitle("Frame rate").setItems(fpsOpts) { _, psi ->
+                    runVideoExport(fi, ri, intArrayOf(24, 30, 60)[psi])
+                }
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun runVideoExport(formatIdx: Int, resIdx: Int, fps: Int) {
+        val w = intArrayOf(1280, 1920, 3840)[resIdx]
+        val h = intArrayOf(720, 1080, 2160)[resIdx]
+        val isWebM = formatIdx == 2
+        val ext = if (isWebM) "webm" else "mp4"
+        val dst = File(File(filesDir, "exports").apply { mkdirs() }, "render_${System.currentTimeMillis()}.$ext")
+        val settings = Media3DExporter.VideoExportSettings(
+            width = w, height = h, fps = fps, bitrateMbps = if (resIdx == 2) 24f else if (resIdx == 1) 12f else 8f,
+            format = if (isWebM) "webm" else "mp4",
+            h265 = formatIdx == 1
+        )
+        val exporter = Media3DExporter(glViewport, glViewport.renderer)
+        val progress = ProgressDialog(this).apply {
+            setTitle("Exporting video")
+            setMessage("Rendering 0%")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            setCancelable(true)
+            setButton(ProgressDialog.BUTTON_NEGATIVE, "Cancel") { _, _ -> exporter.cancel() }
+            show()
+        }
+        exporter.exportVideo(exportFrameSource(), settings, dst) { res ->
+            when (res) {
+                is Media3DExporter.ExportResult.Progress -> {
+                    try {
+                        progress.progress = (res.percent * 100).toInt()
+                        progress.setMessage("Rendering ${(res.percent * 100).toInt()}% (${res.frame}/${res.total})")
+                    } catch (_: Throwable) {}
+                }
+                is Media3DExporter.ExportResult.Done -> {
+                    try { progress.dismiss() } catch (_: Throwable) {}
+                    Toast.makeText(this, "Video saved: ${res.file.absolutePath}", Toast.LENGTH_LONG).show()
+                }
+                is Media3DExporter.ExportResult.Error -> {
+                    try { progress.dismiss() } catch (_: Throwable) {}
+                    AlertDialog.Builder(this).setTitle("Export failed").setMessage(res.message).setPositiveButton("OK", null).show()
+                }
+            }
+        }
     }
 
     private fun showEffectsQuick() {
@@ -1941,6 +2206,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
         comp.currentTimeMs = timeMs
         updateTime()
         applyAnimationToScene()
+        try { mediaStudio.onStep(timeMs) } catch (_: Throwable) {}
         glViewport.requestRender()
         graph.invalidate()
     }

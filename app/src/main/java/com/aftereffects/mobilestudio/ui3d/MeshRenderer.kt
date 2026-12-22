@@ -1,6 +1,7 @@
 package com.aftereffects.mobilestudio.ui3d
 
 import android.graphics.BitmapFactory
+import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
@@ -26,6 +27,8 @@ class SceneRenderer : GLSurfaceView.Renderer {
 
     private var meshProgram = 0
     private var colorProgram = 0
+    private var quadProgram = 0
+    private var quadExtProgram = 0
 
     private var meshPosHandle = 0
     private var meshNormHandle = 0
@@ -44,6 +47,23 @@ class SceneRenderer : GLSurfaceView.Renderer {
     private var meshEyePosHandle = 0
     private var meshUseTexHandle = 0
     private var meshTexSamplerHandle = 0
+    private var meshUvMatHandle = 0
+
+    private var quadPosHandle = 0
+    private var quadTexHandle = 0
+    private var quadMvpHandle = 0
+    private var quadSamplerHandle = 0
+    private var quadAlphaHandle = 0
+    private var quadUvMatHandle = 0
+
+    private var extPosHandle = 0
+    private var extTexHandle = 0
+    private var extMvpHandle = 0
+    private var extSamplerHandle = 0
+    private var extAlphaHandle = 0
+    private var extUvMatHandle = 0
+
+    private val IDENT = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
 
     private var colorPosHandle = 0
     private var colorMvpHandle = 0
@@ -84,6 +104,22 @@ class SceneRenderer : GLSurfaceView.Renderer {
         meshEyePosHandle = GLES20.glGetUniformLocation(meshProgram, "uEyePos")
         meshUseTexHandle = GLES20.glGetUniformLocation(meshProgram, "uUseTexture")
         meshTexSamplerHandle = GLES20.glGetUniformLocation(meshProgram, "uTexture")
+        meshUvMatHandle = GLES20.glGetUniformLocation(meshProgram, "uUvMat")
+
+        quadProgram = createProgram(QUAD_VS, QUAD_FS)
+        quadExtProgram = createProgram(QUAD_VS, QUAD_EXT_FS)
+        quadPosHandle = GLES20.glGetAttribLocation(quadProgram, "aPos")
+        quadTexHandle = GLES20.glGetAttribLocation(quadProgram, "aTex")
+        quadMvpHandle = GLES20.glGetUniformLocation(quadProgram, "uMVP")
+        quadSamplerHandle = GLES20.glGetUniformLocation(quadProgram, "uTexture")
+        quadAlphaHandle = GLES20.glGetUniformLocation(quadProgram, "uAlpha")
+        quadUvMatHandle = GLES20.glGetUniformLocation(quadProgram, "uUvMat")
+        extPosHandle = GLES20.glGetAttribLocation(quadExtProgram, "aPos")
+        extTexHandle = GLES20.glGetAttribLocation(quadExtProgram, "aTex")
+        extMvpHandle = GLES20.glGetUniformLocation(quadExtProgram, "uMVP")
+        extSamplerHandle = GLES20.glGetUniformLocation(quadExtProgram, "uTexture")
+        extAlphaHandle = GLES20.glGetUniformLocation(quadExtProgram, "uAlpha")
+        extUvMatHandle = GLES20.glGetUniformLocation(quadExtProgram, "uUvMat")
 
         colorPosHandle = GLES20.glGetAttribLocation(colorProgram, "aPos")
         colorMvpHandle = GLES20.glGetUniformLocation(colorProgram, "uMVP")
@@ -101,8 +137,19 @@ class SceneRenderer : GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         try {
             val s = scene
+            if (transparentCapture) GLES20.glClearColor(0f, 0f, 0f, 0f)
+            else GLES20.glClearColor(0.42f, 0.62f, 0.84f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
             val ratio = viewportW.toFloat() / viewportH.coerceAtLeast(1).toFloat()
+
+            // fullscreen media background (image or video), drawn behind everything
+            if (s.backgroundVideoTextureId != 0) {
+                drawBackgroundQuad(s.backgroundVideoTextureId, external = true, s)
+                GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+            } else if (s.backgroundTextureId != 0) {
+                drawBackgroundQuad(s.backgroundTextureId, external = false, s)
+                GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+            }
 
             // projection: perspective or orthographic
             if (s.orthoMode) {
@@ -188,7 +235,9 @@ class SceneRenderer : GLSurfaceView.Renderer {
 
                     Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
 
-                    if (s.shadingMode == 0) {
+                    if (obj.videoTextureId != 0) {
+                        drawVideoMesh(obj, gpu, mvp, s)
+                    } else if (s.shadingMode == 0) {
                         drawWire(obj, gpu, mvp)
                     } else {
                         drawSolid(obj, mesh, gpu, mvp, lightCount, s)
@@ -208,9 +257,30 @@ class SceneRenderer : GLSurfaceView.Renderer {
             s.overlayPoints?.let { pts ->
                 if (pts.isNotEmpty()) drawPoints(vp, pts, s.overlayPointSize)
             }
+
+            // frame capture hook (export stills / video)
+            pendingCapture?.let { cb ->
+                pendingCapture = null
+                try {
+                    val w = viewportW; val h = viewportH
+                    val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+                    GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+                    buf.position(0)
+                    cb(buf, w, h)
+                } catch (_: Throwable) {}
+            }
         } catch (_: Throwable) {
         }
     }
+
+    /** Ask for a pixel read-back after the next drawn frame. Callback runs on GL thread. */
+    @Volatile private var pendingCapture: ((ByteBuffer, Int, Int) -> Unit)? = null
+    fun requestCapture(cb: (ByteBuffer, Int, Int) -> Unit) {
+        pendingCapture = cb
+    }
+
+    /** Transparent-background capture (PNG/WebP alpha export). */
+    @Volatile var transparentCapture: Boolean = false
 
     private var viewportW = 1
     private var viewportH = 1
@@ -258,8 +328,10 @@ class SceneRenderer : GLSurfaceView.Renderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (texId != 0) texId else dummyTexture())
         GLES20.glUniform1i(meshTexSamplerHandle, 0)
+        GLES20.glUniformMatrix3fv(meshUvMatHandle, 1, false, uvMatrix(obj), 0)
 
-        if (obj.opacity < 0.999f) {
+        val blendNeeded = obj.opacity < 0.999f || (texId != 0 && obj.textureHasAlpha)
+        if (blendNeeded) {
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             GLES20.glDepthMask(false)
@@ -285,10 +357,114 @@ class SceneRenderer : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(meshNormHandle)
         if (gpu.texBuffer != null) GLES20.glDisableVertexAttribArray(meshTexHandle)
 
-        if (obj.opacity < 0.999f) {
+        if (blendNeeded) {
             GLES20.glDepthMask(true)
             GLES20.glDisable(GLES20.GL_BLEND)
         }
+    }
+
+    /** mat3 UV transform: crop → flip → rotate around center. */
+    private fun uvMatrix(obj: SceneObject3D): FloatArray {
+        val c = obj.textureCrop
+        var u0 = c[0]; var v0 = c[1]; var u1 = c[2]; var v1 = c[3]
+        if (obj.textureFlipH) { val t = u0; u0 = u1; u1 = t }
+        if (obj.textureFlipV) { val t = v0; v0 = v1; v1 = t }
+        val sx = u1 - u0; val sy = v1 - v0
+        val rot = Math.toRadians(obj.textureRotation.toDouble())
+        val ca = cos(rot).toFloat(); val sa = sin(rot).toFloat()
+        // rotate around 0.5,0.5 then map into the crop window
+        val cxT = u0 + sx * 0.5f; val cyT = v0 + sy * 0.5f
+        return floatArrayOf(
+            ca * sx, sa * sx, cxT - (ca * sx + sa * sy) * 0.5f,
+            -sa * sy, ca * sy, cyT - (-sa * sx + ca * sy) * 0.5f,
+            0f, 0f, 1f
+        )
+    }
+
+    /** Draw a mesh whose texture is a live video (external OES). */
+    private fun drawVideoMesh(obj: SceneObject3D, gpu: GpuMesh, mvp: FloatArray, s: Scene3DState) {
+        GLES20.glUseProgram(quadExtProgram)
+        GLES20.glUniformMatrix4fv(extMvpHandle, 1, false, mvp, 0)
+        GLES20.glUniform1f(extAlphaHandle, obj.opacity)
+        GLES20.glUniformMatrix3fv(extUvMatHandle, 1, false, uvMatrix(obj), 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, obj.videoTextureId)
+        GLES20.glUniform1i(extSamplerHandle, 0)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        gpu.posBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(extPosHandle)
+        GLES20.glVertexAttribPointer(extPosHandle, 3, GLES20.GL_FLOAT, false, 0, gpu.posBuffer)
+        gpu.texBuffer?.let {
+            it.position(0)
+            GLES20.glEnableVertexAttribArray(extTexHandle)
+            GLES20.glVertexAttribPointer(extTexHandle, 2, GLES20.GL_FLOAT, false, 0, it)
+        }
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gpu.vertexCount)
+        GLES20.glDisableVertexAttribArray(extPosHandle)
+        if (gpu.texBuffer != null) GLES20.glDisableVertexAttribArray(extTexHandle)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    /** Fullscreen background quad (fit/fill/stretch). */
+    private fun drawBackgroundQuad(texId: Int, external: Boolean, s: Scene3DState) {
+        if (external) GLES20.glUseProgram(quadExtProgram) else GLES20.glUseProgram(quadProgram)
+        val pMvp = if (external) extMvpHandle else quadMvpHandle
+        val pAlpha = if (external) extAlphaHandle else quadAlphaHandle
+        val pUv = if (external) extUvMatHandle else quadUvMatHandle
+        val pSampler = if (external) extSamplerHandle else quadSamplerHandle
+        val pPos = if (external) extPosHandle else quadPosHandle
+        val pTex = if (external) extTexHandle else quadTexHandle
+        GLES20.glUniformMatrix4fv(pMvp, 1, false, IDENT, 0)
+        GLES20.glUniform1f(pAlpha, s.backgroundAlpha)
+        val uv = FloatArray(9)
+        uv[0] = 1f; uv[4] = 1f; uv[8] = 1f
+        when (s.backgroundFit) {
+            1 -> { // fill: crop longer axis in UV space
+                val ratio = viewportW.toFloat() / viewportH.coerceAtLeast(1).toFloat()
+                if (ratio > 1f) { uv[4] = 1f / ratio; uv[5] = (1f - 1f / ratio) / 2f }
+                else { uv[0] = ratio; uv[2] = (1f - ratio) / 2f }
+            }
+            else -> {} // fit & stretch: full UV (fit letterboxes via the quad aspect below)
+        }
+        GLES20.glUniformMatrix3fv(pUv, 1, false, uv, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        if (external) GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        else GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glUniform1i(pSampler, 0)
+        val buf = bgQuadBuffer()
+        buf.position(0)
+        GLES20.glEnableVertexAttribArray(pPos)
+        GLES20.glVertexAttribPointer(pPos, 3, GLES20.GL_FLOAT, false, 20, buf)
+        buf.position(3)
+        GLES20.glEnableVertexAttribArray(pTex)
+        GLES20.glVertexAttribPointer(pTex, 2, GLES20.GL_FLOAT, false, 20, buf)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+        GLES20.glDisableVertexAttribArray(pPos)
+        GLES20.glDisableVertexAttribArray(pTex)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private var bgQuad: FloatBuffer? = null
+    private fun bgQuadBuffer(): FloatBuffer {
+        bgQuad?.let { return it }
+        // pos.xyz + tex.uv interleaved, fullscreen (fit mode letterboxes via draw-time scaling skipped: stretch-safe)
+        val data = floatArrayOf(
+            -1f, -1f, 0f, 0f, 1f,
+            1f, -1f, 0f, 1f, 1f,
+            -1f, 1f, 0f, 0f, 0f,
+            1f, -1f, 0f, 1f, 1f,
+            1f, 1f, 0f, 1f, 0f,
+            -1f, 1f, 0f, 0f, 0f
+        )
+        val bb = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
+        val fb = bb.asFloatBuffer()
+        fb.put(data)
+        fb.position(0)
+        bgQuad = fb
+        return fb
     }
 
     private fun drawWire(obj: SceneObject3D, gpu: GpuMesh, mvp: FloatArray) {
@@ -584,6 +760,7 @@ class SceneRenderer : GLSurfaceView.Renderer {
         private const val MESH_VS = """
             uniform mat4 uMVP;
             uniform mat4 uModel;
+            uniform mat3 uUvMat;
             attribute vec3 aPos;
             attribute vec3 aNorm;
             attribute vec2 aTex;
@@ -594,7 +771,7 @@ class SceneRenderer : GLSurfaceView.Renderer {
                 vec4 world = uModel * vec4(aPos, 1.0);
                 vWorldPos = world.xyz;
                 vNorm = mat3(uModel) * aNorm;
-                vTex = aTex;
+                vTex = (uUvMat * vec3(aTex, 1.0)).xy;
                 gl_Position = uMVP * vec4(aPos, 1.0);
             }
         """
@@ -618,9 +795,11 @@ class SceneRenderer : GLSurfaceView.Renderer {
             void main() {
                 vec3 n = normalize(vNorm);
                 vec3 base = uColor;
+                float texAlpha = 1.0;
                 if (uUseTexture == 1) {
-                    vec3 t = texture2D(uTexture, vTex).rgb;
-                    base = mix(base, base * t * 1.6, 0.85);
+                    vec4 t = texture2D(uTexture, vTex);
+                    texAlpha = t.a;
+                    base = mix(base, base * t.rgb * 1.6, 0.85);
                 }
                 vec3 viewDir = normalize(uEyePos - vWorldPos);
                 vec3 diffuse = vec3(0.0);
@@ -659,7 +838,7 @@ class SceneRenderer : GLSurfaceView.Renderer {
                     diffuse = vec3(diff * 0.85);
                 }
                 vec3 color = base * (uAmbient + diffuse * (1.0 - uMetallic * 0.6)) + specular * mix(base, vec3(1.0), uMetallic);
-                gl_FragColor = vec4(clamp(color, 0.0, 1.0), uOpacity);
+                gl_FragColor = vec4(clamp(color, 0.0, 1.0), uOpacity * texAlpha);
             }
         """
         private const val COLOR_VS = """
@@ -674,6 +853,38 @@ class SceneRenderer : GLSurfaceView.Renderer {
             precision mediump float;
             uniform vec4 uColor;
             void main() { gl_FragColor = uColor; }
+        """
+        private const val QUAD_VS = """
+            uniform mat4 uMVP;
+            uniform mat3 uUvMat;
+            attribute vec3 aPos;
+            attribute vec2 aTex;
+            varying vec2 vTex;
+            void main() {
+                vTex = (uUvMat * vec3(aTex, 1.0)).xy;
+                gl_Position = uMVP * vec4(aPos, 1.0);
+            }
+        """
+        private const val QUAD_FS = """
+            precision mediump float;
+            uniform sampler2D uTexture;
+            uniform float uAlpha;
+            varying vec2 vTex;
+            void main() {
+                vec4 t = texture2D(uTexture, vTex);
+                gl_FragColor = vec4(t.rgb, t.a * uAlpha);
+            }
+        """
+        private const val QUAD_EXT_FS = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            uniform samplerExternalOES uTexture;
+            uniform float uAlpha;
+            varying vec2 vTex;
+            void main() {
+                vec4 t = texture2D(uTexture, vTex);
+                gl_FragColor = vec4(t.rgb, t.a * uAlpha);
+            }
         """
     }
 }

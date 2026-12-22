@@ -19,6 +19,10 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        ndk {
+            // Keep APK size sane with bundled FFmpeg (drops obsolete x86 32-bit)
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -70,10 +74,16 @@ dependencies {
     implementation("androidx.drawerlayout:drawerlayout:1.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Media decoding
+    // Media decoding / processing
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
+
+    // FFmpeg for formats Android cannot decode natively (AVI, MPEG-PS, TIFF, EXR, HDR, transcoding)
+    implementation("com.arthenica:ffmpeg-kit-video:6.0.2")
+
+    // SVG rendering
+    implementation("com.caverock:androidsvg-aar:1.4")
 
     // JSON project persistence
     implementation("com.google.code.gson:gson:2.11.0")

@@ -261,6 +261,9 @@ data class Layer(
 
     var parentId: String? = null,
 
+    // Media (image / video layers)
+    var mediaData: MediaData? = null,
+
     // Source
     var solidColor: Int = Color.parseColor("#2A2A2A"),
     var sourcePath: String? = null, // uri/path for media
@@ -427,6 +430,33 @@ data class LightData(
     var range: Float = 20f,
     var castShadows: Boolean = true,
     var spotAngle: Float = 45f
+)
+
+data class MediaData(
+    var kind: String = "image",          // image | video | animated
+    var role: String = "plane",          // plane | background | texture
+    var format: String = "",             // detected format id e.g. "png", "mp4"
+    var originalPath: String = "",       // original imported file (app-private copy)
+    var playbackPath: String = "",       // normalized file used for playback (may equal original)
+    var thumbPath: String? = null,
+    var framesDir: String? = null,       // extracted frames for animated images
+    var width: Int = 0,
+    var height: Int = 0,
+    var durationMs: Long = 0L,
+    var hasAlpha: Boolean = false,
+    var fps: Float = 25f,
+    var volume: Float = 1f,              // video audio volume 0..1
+    var muted: Boolean = false,
+    var loop: Boolean = true,
+    var fitMode: String = "fit",         // fit | fill | stretch
+    var rotationDeg: Float = 0f,
+    var flipH: Boolean = false,
+    var flipV: Boolean = false,
+    var cropLeft: Float = 0f,            // normalized crop rect 0..1
+    var cropTop: Float = 0f,
+    var cropRight: Float = 1f,
+    var cropBottom: Float = 1f,
+    var playbackSpeed: Float = 1f
 )
 
 data class Bone(
