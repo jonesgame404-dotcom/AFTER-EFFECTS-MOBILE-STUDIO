@@ -28,7 +28,8 @@ object FFmpegBridge {
     fun isAvailable(): Boolean {
         available?.let { return it }
         return try {
-            com.arthenica.ffmpegkit.FFmpegKitConfig.setLogLevel(com.arthenica.ffmpegkit.LogLevel.AV_LOG_ERROR)
+            // warm up the native library
+            com.arthenica.ffmpegkit.FFmpegKit.executeWithArguments(arrayOf("-version"))
             available = true
             true
         } catch (t: Throwable) {
@@ -60,8 +61,8 @@ object FFmpegBridge {
                     "video" -> {
                         if (!hasV) {
                             hasV = true
-                            w = (s.width ?: "0").toIntOrNull() ?: 0
-                            h = (s.height ?: "0").toIntOrNull() ?: 0
+                            w = s.width ?: 0
+                            h = s.height ?: 0
                             vc = s.codec ?: ""
                         }
                     }

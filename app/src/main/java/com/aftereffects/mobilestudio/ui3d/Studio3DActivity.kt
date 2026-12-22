@@ -239,6 +239,7 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
                 selectedObjectId = id
                 scene.selectedObjectId = id
             }
+            override fun selectedObjectId(): String? = selectedObjectId
         })
 
         initProject()

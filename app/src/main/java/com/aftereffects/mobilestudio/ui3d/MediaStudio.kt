@@ -34,6 +34,7 @@ class MediaStudio(
         fun refreshPanels()
         fun pushUndo()
         fun selectObject(id: String?)
+        fun selectedObjectId(): String?
     }
 
     val controller = MediaLayerController(ctx, scene, glViewport)

@@ -40,7 +40,7 @@ object MediaFormats {
         FormatInfo("avi", "AVI", listOf("avi"), "video", DecodePath.FFPEG, "normalized to MP4 on import"),
         FormatInfo("3gp", "3GP", listOf("3gp", "3g2"), "video", DecodePath.NATIVE),
         FormatInfo("mpegts", "MPEG-TS", listOf("ts", "m2ts", "mts"), "video", DecodePath.NATIVE),
-        FormatInfo("mpeg", "MPEG/MPEG-PS", listOf("mpg", "mpeg", "mpe", "vob"), "video", DecodePath.FFmpeg, "normalized to MP4 on import"),
+        FormatInfo("mpeg", "MPEG/MPEG-PS", listOf("mpg", "mpeg", "mpe", "vob"), "video", DecodePath.FFPEG, "normalized to MP4 on import"),
         FormatInfo("wmv", "WMV/ASF", listOf("wmv", "asf"), "video", DecodePath.FFPEG, "normalized to MP4 on import"),
         FormatInfo("flv", "FLV", listOf("flv"), "video", DecodePath.FFPEG, "normalized to MP4 on import"),
         FormatInfo("ogv", "Ogg Video", listOf("ogv", "ogg"), "video", DecodePath.FFPEG, "normalized to MP4 on import"),
