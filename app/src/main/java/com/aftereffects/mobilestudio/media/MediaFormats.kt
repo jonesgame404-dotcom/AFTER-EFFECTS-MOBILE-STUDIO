@@ -80,7 +80,7 @@ object MediaFormats {
                 else -> "mp4"
             }
         }
-        if (head.size >= 12 && head[0] == 0.toByte() && head[1] == 0.toByte() && head[2] == 1.toByte() && head[3] == 0.toByte()) return "ico"
+        if (head.size >= 6 && head[0] == 0.toByte() && head[1] == 0.toByte() && head[2] == 1.toByte() && head[3] == 0.toByte()) return "ico"
         if (head.size >= 4 && head[0] == 'I'.code.toByte() && head[1] == 'I'.code.toByte() && (head[2] == 0x2A.toByte())) return "tiff"
         if (head.size >= 4 && head[0] == 'M'.code.toByte() && head[1] == 'M'.code.toByte() && head[2] == 0.toByte() && head[3] == 0x2A.toByte()) return "tiff"
         if (head.size >= 7 && head[0] == 0x76.toByte() && head[1] == 0x2F.toByte() && head[2] == 0x31.toByte() && head[3] == 0x01.toByte()) return "exr" // ?\x2F\x31\x01
