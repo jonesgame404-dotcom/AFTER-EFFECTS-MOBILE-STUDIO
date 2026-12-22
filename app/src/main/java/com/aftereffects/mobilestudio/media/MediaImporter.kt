@@ -140,7 +140,7 @@ object MediaImporter {
                         val iw = sz.width.toInt()
                         val ih = sz.height.toInt()
                         if (iw > MAX_DIM || ih > MAX_DIM) {
-                            val s = max(iw, ih) / MAX_DIM
+                            val s = (max(iw, ih) / MAX_DIM).toInt()
                             decoder.setTargetSampleSize(s.coerceAtLeast(1))
                         }
                     }
