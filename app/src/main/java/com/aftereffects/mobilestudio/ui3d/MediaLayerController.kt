@@ -36,7 +36,7 @@ class MediaLayerController(
     fun attach(layerId: String, file: File, durationMs: Long, loop: Boolean, volume: Float, muted: Boolean): VideoHandle {
         release(layerId)
         val player = ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(file.absolutePath), /* startPositionMs = */ 0L)
+            setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)), /* startPositionMs = */ 0L)
             repeatMode = if (loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
             this.volume = if (muted) 0f else volume.coerceIn(0f, 1f)
             playWhenReady = false
@@ -50,6 +50,7 @@ class MediaLayerController(
         // GL init on the GL thread, then wire the surface on the main thread
         glViewport.queueEvent {
             glTex.initOnGlThread()
+            glViewport.renderer.registerVideoTexture(glTex) // enables per-frame updateTexImage
             mainHandler.post {
                 try {
                     glTex.playerSurface?.let { player.setVideoSurface(it) }
@@ -127,7 +128,15 @@ class MediaLayerController(
         handles.remove(layerId)?.let { h ->
             try { h.player.stop() } catch (_: Throwable) {}
             try { h.player.release() } catch (_: Throwable) {}
-            try { h.glTex.release() } catch (_: Throwable) {}
+            // GL texture deletion must happen on the GL thread
+            try {
+                val tex = h.glTex
+                glViewport.queueEvent {
+                    try { glViewport.renderer.unregisterVideoTexture(tex) } catch (_: Throwable) {}
+                    try { tex.release() } catch (_: Throwable) {}
+                }
+                glViewport.requestRender()
+            } catch (_: Throwable) {}
         }
     }
 

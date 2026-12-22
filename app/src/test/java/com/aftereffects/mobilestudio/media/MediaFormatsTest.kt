@@ -189,4 +189,27 @@ class MediaFormatsTest {
         assertNotNull(MediaFormats.byExtension("m4v"))
         assertNotNull(MediaFormats.byExtension("mpg"))
     }
+
+    @Test
+    fun planeSizePreservesAspectLandscape() {
+        val (w, h) = MediaFormats.planeSizeFor(1920, 1080)
+        assertEquals(1f, h, 1e-6f)
+        assertEquals(1920f / 1080f, w, 1e-6f)
+    }
+
+    @Test
+    fun planeSizePreservesAspectPortrait() {
+        val (w, h) = MediaFormats.planeSizeFor(1080, 1920)
+        assertEquals(1f, w, 1e-6f)
+        assertEquals(1920f / 1080f, h, 1e-6f)
+    }
+
+    @Test
+    fun planeSizeHandlesSquareAndZero() {
+        val (w, h) = MediaFormats.planeSizeFor(500, 500)
+        assertEquals(1f, w, 1e-6f)
+        assertEquals(1f, h, 1e-6f)
+        val (w2, h2) = MediaFormats.planeSizeFor(100, 0) // degenerate -> 16:9
+        assertEquals(16f / 9f, w2 / h2, 1e-6f)
+    }
 }

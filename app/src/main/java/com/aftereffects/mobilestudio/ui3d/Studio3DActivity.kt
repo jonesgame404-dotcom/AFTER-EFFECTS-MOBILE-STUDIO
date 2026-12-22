@@ -98,9 +98,15 @@ class Studio3DActivity : AppCompatActivity(), TimelineView.TimelineListener {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
             val layer = getSelectedLayer() ?: return@registerForActivityResult
             val mat = layer.modelData ?: Model3DData().also { layer.modelData = it }
-            val localPath = copyUriToPrivateFile(uri, "tex") ?: uri.toString()
+            val localPath = copyUriToPrivateFile(uri, "tex")
+            if (localPath == null) {
+                Toast.makeText(this, "Could not read that image file", Toast.LENGTH_LONG).show()
+                return@registerForActivityResult
+            }
             mat.texturePath = localPath
-            scene.objects.find { it.id == layer.id }?.texturePath = localPath
+            val obj = scene.objects.find { it.id == layer.id }
+            obj?.texturePath = localPath
+            glViewport.renderer.invalidateTexture(localPath) // reload on next frame
             Toast.makeText(this, "Texture applied", Toast.LENGTH_SHORT).show()
             glViewport.requestRender()
             buildPropertiesPanel()

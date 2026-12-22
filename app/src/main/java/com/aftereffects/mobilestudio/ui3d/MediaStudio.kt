@@ -99,12 +99,21 @@ class MediaStudio(
             startTimeMs = 0L, inPointMs = 0L, outPointMs = comp.durationMs, durationMs = comp.durationMs,
             labelColor = android.graphics.Color.parseColor("#4FC3F7")
         )
-        val file = lastImportedFile(img) ?: return
+        val file = img.sourceFile ?: pendingImageFile
+        if (file == null) {
+            showError("Image import failed", "The selected file could not be stored on this device.")
+            return
+        }
+        // Always write a decoded PNG sidecar for the GL texture: BitmapFactory can read it
+        // for every source format (TIFF/SVG/EXR/HDR/AVIF/…) and alpha survives PNG.
+        val texFile = File(file.parentFile, file.nameWithoutExtension + "_tex.png")
+        val texPath = if (MediaImporter.saveBitmap(img.bitmap, "png", 100, texFile)) texFile.absolutePath
+            else file.absolutePath
         layer.mediaData = MediaData(
             kind = if (img.animatedFrames != null) "animated" else "image",
             format = img.info.id,
             originalPath = file.absolutePath,
-            playbackPath = file.absolutePath,
+            playbackPath = texPath,
             width = img.bitmap.width,
             height = img.bitmap.height,
             hasAlpha = img.hasAlpha,
@@ -121,8 +130,7 @@ class MediaStudio(
         toast("Image plane added")
     }
 
-    private var pendingImageFile: File? = null
-    private fun lastImportedFile(img: MediaImporter.ImportResult.Image): File? = pendingImageFile
+    @Volatile private var pendingImageFile: File? = null
 
     fun rememberFile(file: File) { pendingImageFile = file }
 
@@ -152,7 +160,11 @@ class MediaStudio(
 
     private fun useImageAsBackground(img: MediaImporter.ImportResult.Image) {
         val comp = host.currentComp()
-        val file = pendingImageFile ?: return
+        val file = img.sourceFile ?: pendingImageFile
+        if (file == null) {
+            showError("Image import failed", "The selected file could not be stored on this device.")
+            return
+        }
         // single background: remove previous background layers
         comp.layers.removeAll { it.mediaData?.role == BG_LAYER_ROLE }
         val layer = Layer(
@@ -187,12 +199,20 @@ class MediaStudio(
             ?: scene.objects.find { !it.isCamera && !it.isLight }
         val layer = obj?.layerRef
         if (layer == null) { toast("Select a 3D object first"); return }
-        val file = pendingImageFile ?: return
+        val file = img.sourceFile ?: pendingImageFile
+        if (file == null) {
+            showError("Image import failed", "The selected file could not be stored on this device.")
+            return
+        }
+        // decoded PNG sidecar so the GL texture always loads (any source format, alpha preserved)
+        val texFile = File(file.parentFile, file.nameWithoutExtension + "_tex.png")
+        val texPath = if (MediaImporter.saveBitmap(img.bitmap, "png", 100, texFile)) texFile.absolutePath
+            else file.absolutePath
         val mat = layer.modelData ?: com.aftereffects.mobilestudio.model.Model3DData().also { layer.modelData = it }
-        mat.texturePath = file.absolutePath
-        obj.texturePath = file.absolutePath
+        mat.texturePath = texPath
+        obj.texturePath = texPath
         obj.textureHasAlpha = img.hasAlpha
-        obj.meshGen++ // force texture reload
+        glViewport.renderer.invalidateTexture(texPath) // reload on next frame
         glViewport.requestRender()
         host.pushUndo()
         host.refreshPanels()
@@ -202,7 +222,7 @@ class MediaStudio(
     /** Animated image → real video layer (frames → MP4 via FFmpeg). */
     private fun animateAsVideo(img: MediaImporter.ImportResult.Image) {
         val framesDir = img.animatedFrames?.firstOrNull()?.parentFile
-        val file = pendingImageFile
+        val file = img.sourceFile ?: pendingImageFile
         if (framesDir == null || file == null) { toast("No animation frames available"); return }
         val progress = ProgressDialog(ctx).apply {
             setMessage("Converting animation to MP4…")
@@ -363,11 +383,12 @@ class MediaStudio(
 
     /** After rebuildSceneFromComp: re-attach textures/players for all media layers. */
     fun syncMediaLayers() {
+        val missing = ArrayList<String>()
         for (layer in host.currentComp().layers) {
             val md = layer.mediaData ?: continue
+            val f = File(md.playbackPath)
             if (md.kind == "video") {
                 if (!controller.hasPlayer(layer.id)) {
-                    val f = File(md.playbackPath)
                     if (f.exists()) {
                         try {
                             val handle = controller.attach(layer.id, f, md.durationMs, md.loop, md.volume, md.muted)
@@ -376,24 +397,53 @@ class MediaStudio(
                                     scene.backgroundVideoTextureId = handle.glTex.textureId
                                     glViewport.requestRender()
                                 }
+                                glViewport.queueEvent {
+                                    handle.glTex.initOnGlThread()
+                                    mainHandler.post {
+                                        scene.backgroundVideoTextureId = handle.glTex.textureId
+                                        glViewport.requestRender()
+                                    }
+                                }
                             }
                         } catch (_: Throwable) {}
-                    }
+                    } else if (!f.warnedMissing()) missing.add("${layer.name} → ${md.playbackPath}")
                 }
-            } else if (md.role == BG_LAYER_ROLE && scene.backgroundTextureId == 0 && scene.backgroundVideoTextureId == 0) {
-                bg.execute {
-                    val bmp = decodeBackground(md)
-                    if (bmp != null) {
-                        glViewport.queueEvent {
-                            scene.backgroundTextureId = GLBitmapTexture.upload(bmp)
-                            glViewport.requestRender()
+            } else {
+                if (md.role == BG_LAYER_ROLE && scene.backgroundTextureId == 0 && scene.backgroundVideoTextureId == 0) {
+                    if (f.exists()) {
+                        bg.execute {
+                            val bmp = decodeBackground(md)
+                            if (bmp != null) {
+                                glViewport.queueEvent {
+                                    scene.backgroundTextureId = GLBitmapTexture.upload(bmp)
+                                    glViewport.requestRender()
+                                }
+                            }
                         }
-                    }
+                    } else if (!f.warnedMissing()) missing.add("${layer.name} → ${md.playbackPath}")
+                } else if (md.role != BG_LAYER_ROLE && !f.exists() && !f.warnedMissing()) {
+                    missing.add("${layer.name} → ${md.playbackPath}")
                 }
             }
         }
         controller.rebindScene()
+        if (missing.isNotEmpty()) {
+            val msg = "These media files were moved or deleted and could not be loaded:\n\n" +
+                    missing.joinToString("\n") + "\n\nRe-import the media to restore it."
+            mainHandler.post {
+                try {
+                    androidx.appcompat.app.AlertDialog.Builder(ctx)
+                        .setTitle("Missing media")
+                        .setMessage(msg)
+                        .setPositiveButton("OK", null)
+                        .show()
+                } catch (_: Throwable) { toast("Missing media: ${missing.size} file(s)") }
+            }
+        }
     }
+
+    private val warnedMissingFiles = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private fun File.warnedMissing(): Boolean = !warnedMissingFiles.add(absolutePath)
 
     private fun decodeBackground(md: MediaData): Bitmap? {
         return try {
@@ -408,10 +458,8 @@ class MediaStudio(
     fun buildSceneObjectFor(layer: Layer): SceneObject3D? {
         val md = layer.mediaData ?: return null
         if (md.role == BG_LAYER_ROLE) return null // background is fullscreen, not an object
-        val aspect = if (md.height > 0) md.width.toFloat() / md.height else 16f / 9f
-        val w = if (aspect >= 1f) aspect else 1f
-        val h = if (aspect >= 1f) 1f else 1f / aspect
-        val mesh = MeshPrimitives.plane(w, h)
+        val (w, h) = MediaFormats.planeSizeFor(md.width, md.height)
+        val mesh = MeshPrimitives.planeXY(w, h) // upright, faces the default camera
         val obj = SceneObject3D(
             id = layer.id,
             name = layer.name,

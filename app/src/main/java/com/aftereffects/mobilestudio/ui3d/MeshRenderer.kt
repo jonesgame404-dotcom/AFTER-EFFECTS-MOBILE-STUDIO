@@ -73,7 +73,7 @@ class SceneRenderer : GLSurfaceView.Renderer {
     private var gridVertexCount = 0
 
     private val meshCache = mutableMapOf<String, GpuMesh>()
-    private val textureCache = mutableMapOf<String, Int>()
+    private val textureCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     // per-frame light uniform scratch
     private val lightPosType = FloatArray(16)   // 4 x vec4
@@ -136,6 +136,7 @@ class SceneRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl: GL10?) {
         try {
+            flushTextureDeletes()
             val s = scene
             if (transparentCapture) GLES20.glClearColor(0f, 0f, 0f, 0f)
             else GLES20.glClearColor(0.42f, 0.62f, 0.84f, 1f)
@@ -282,6 +283,26 @@ class SceneRenderer : GLSurfaceView.Renderer {
     /** Transparent-background capture (PNG/WebP alpha export). */
     @Volatile var transparentCapture: Boolean = false
 
+    /**
+     * Live video textures (external-OES) keyed by GL texture id. updateTexImage must be
+     * called on the GL thread every frame before sampling — that happens here.
+     */
+    private val videoTextures = java.util.concurrent.ConcurrentHashMap<Int, GLVideoTexture>()
+
+    fun registerVideoTexture(tex: GLVideoTexture) {
+        if (tex.textureId != 0) videoTextures[tex.textureId] = tex
+    }
+
+    fun unregisterVideoTexture(tex: GLVideoTexture) {
+        videoTextures.remove(tex.textureId)
+    }
+
+    /** Feed the newest decoder frame into the GL texture (GL thread). */
+    private fun updateVideoTexture(texId: Int) {
+        if (texId == 0) return
+        videoTextures[texId]?.updateOnGlThread()
+    }
+
     private var viewportW = 1
     private var viewportH = 1
 
@@ -317,9 +338,9 @@ class SceneRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform4fv(meshLightColorPowerHandle, 4, lightColorPower, 0)
         GLES20.glUniform3f(meshEyePosHandle, s.cameraPanX, s.cameraPanY, s.cameraDistance)
 
-        // texture
+        // texture: load whenever the object has one (any shading mode except plain wireframe)
         var texId = 0
-        if (s.shadingMode >= 2) {
+        if (s.shadingMode >= 1) {
             obj.texturePath?.let { path ->
                 texId = textureCache[path] ?: loadTexture(path).also { if (it != 0) textureCache[path] = it }
             }
@@ -363,7 +384,7 @@ class SceneRenderer : GLSurfaceView.Renderer {
         }
     }
 
-    /** mat3 UV transform: crop → flip → rotate around center. */
+    /** mat3 UV transform (column-major): crop → flip → rotate around 0.5,0.5 then map into crop window. */
     private fun uvMatrix(obj: SceneObject3D): FloatArray {
         val c = obj.textureCrop
         var u0 = c[0]; var v0 = c[1]; var u1 = c[2]; var v1 = c[3]
@@ -372,21 +393,58 @@ class SceneRenderer : GLSurfaceView.Renderer {
         val sx = u1 - u0; val sy = v1 - v0
         val rot = Math.toRadians(obj.textureRotation.toDouble())
         val ca = cos(rot).toFloat(); val sa = sin(rot).toFloat()
-        // rotate around 0.5,0.5 then map into the crop window
-        val cxT = u0 + sx * 0.5f; val cyT = v0 + sy * 0.5f
+        // A = R*S (row-major), t = cropCenter - A*(0.5, 0.5)
+        val a00 = ca * sx; val a01 = -sa * sy
+        val a10 = sa * sx; val a11 = ca * sy
+        val cx = u0 + sx * 0.5f; val cy = v0 + sy * 0.5f
+        val tx = cx - (a00 * 0.5f + a01 * 0.5f)
+        val ty = cy - (a10 * 0.5f + a11 * 0.5f)
         return floatArrayOf(
-            ca * sx, sa * sx, cxT - (ca * sx + sa * sy) * 0.5f,
-            -sa * sy, ca * sy, cyT - (-sa * sx + ca * sy) * 0.5f,
-            0f, 0f, 1f
+            a00, a10, 0f,
+            a01, a11, 0f,
+            tx, ty, 1f
         )
     }
 
+    /**
+     * UV matrix for video: user crop/flip/rotate composed AFTER the SurfaceTexture
+     * transform (which fixes the buffer's vertical flip and any display crop).
+     */
+    private fun videoUvMatrix(obj: SceneObject3D, surfaceMat: FloatArray?): FloatArray {
+        val u = uvMatrix(obj)
+        if (surfaceMat == null || surfaceMat.size < 16) return u
+        // 4x4 column-major -> 3x3 column-major (2D affine part)
+        val s = mat4ToMat3(surfaceMat)
+        // combined = u * s (apply surface transform first)
+        return mat3Mul(u, s)
+    }
+
+    /** Column-major 3x3 multiply: result = a * b (b applied first). */
+    private fun mat3Mul(a: FloatArray, b: FloatArray): FloatArray {
+        val out = FloatArray(9)
+        for (col in 0..2) for (row in 0..2) {
+            var sum = 0f
+            for (k in 0..2) sum += a[k * 3 + row] * b[col * 3 + k]
+            out[col * 3 + row] = sum
+        }
+        return out
+    }
+
+    /** 4x4 column-major (SurfaceTexture transform) -> 3x3 column-major 2D affine. */
+    private fun mat4ToMat3(m: FloatArray): FloatArray = floatArrayOf(
+        m[0], m[1], m[3],
+        m[4], m[5], m[7],
+        m[12], m[13], m[15]
+    )
+
     /** Draw a mesh whose texture is a live video (external OES). */
     private fun drawVideoMesh(obj: SceneObject3D, gpu: GpuMesh, mvp: FloatArray, s: Scene3DState) {
+        updateVideoTexture(obj.videoTextureId) // pull latest decoder frame
         GLES20.glUseProgram(quadExtProgram)
         GLES20.glUniformMatrix4fv(extMvpHandle, 1, false, mvp, 0)
         GLES20.glUniform1f(extAlphaHandle, obj.opacity)
-        GLES20.glUniformMatrix3fv(extUvMatHandle, 1, false, uvMatrix(obj), 0)
+        GLES20.glUniformMatrix3fv(extUvMatHandle, 1, false,
+            videoUvMatrix(obj, videoTextures[obj.videoTextureId]?.transformMatrix()), 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, obj.videoTextureId)
         GLES20.glUniform1i(extSamplerHandle, 0)
@@ -408,6 +466,7 @@ class SceneRenderer : GLSurfaceView.Renderer {
 
     /** Fullscreen background quad (fit/fill/stretch). */
     private fun drawBackgroundQuad(texId: Int, external: Boolean, s: Scene3DState) {
+        if (external) updateVideoTexture(texId) // pull latest decoder frame
         if (external) GLES20.glUseProgram(quadExtProgram) else GLES20.glUseProgram(quadProgram)
         val pMvp = if (external) extMvpHandle else quadMvpHandle
         val pAlpha = if (external) extAlphaHandle else quadAlphaHandle
@@ -422,12 +481,16 @@ class SceneRenderer : GLSurfaceView.Renderer {
         when (s.backgroundFit) {
             1 -> { // fill: crop longer axis in UV space
                 val ratio = viewportW.toFloat() / viewportH.coerceAtLeast(1).toFloat()
-                if (ratio > 1f) { uv[4] = 1f / ratio; uv[5] = (1f - 1f / ratio) / 2f }
-                else { uv[0] = ratio; uv[2] = (1f - ratio) / 2f }
+                if (ratio > 1f) { uv[4] = 1f / ratio; uv[7] = (1f - 1f / ratio) / 2f }
+                else { uv[0] = ratio; uv[6] = (1f - ratio) / 2f }
             }
             else -> {} // fit & stretch: full UV (fit letterboxes via the quad aspect below)
         }
-        GLES20.glUniformMatrix3fv(pUv, 1, false, uv, 0)
+        val uvFinal = if (external) {
+            val sm = videoTextures[texId]?.transformMatrix()
+            if (sm != null && sm.size >= 16) mat3Mul(uv, mat4ToMat3(sm)) else uv
+        } else uv
+        GLES20.glUniformMatrix3fv(pUv, 1, false, uvFinal, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         if (external) GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
         else GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
@@ -703,12 +766,12 @@ class SceneRenderer : GLSurfaceView.Renderer {
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            // NPOT-safe: CLAMP_TO_EDGE + no mipmaps (GLES2 cannot sample NPOT with REPEAT/mips)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
-            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
             bmp.recycle()
             tex[0]
         } catch (_: Throwable) { 0 }
@@ -718,6 +781,20 @@ class SceneRenderer : GLSurfaceView.Renderer {
     fun clearTextureCache() {
         textureCache.values.forEach { GLES20.glDeleteTextures(1, intArrayOf(it), 0) }
         textureCache.clear()
+    }
+
+    /** Drop one cached texture so the next draw re-decodes the file (texture replace/reload). */
+    private val pendingTexDeletes = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+
+    fun invalidateTexture(path: String) {
+        textureCache.remove(path)?.let { pendingTexDeletes.add(it) }
+    }
+
+    private fun flushTextureDeletes() {
+        while (true) {
+            val id = pendingTexDeletes.poll() ?: break
+            try { GLES20.glDeleteTextures(1, intArrayOf(id), 0) } catch (_: Throwable) {}
+        }
     }
 
     private fun toBuffer(data: FloatArray): FloatBuffer {

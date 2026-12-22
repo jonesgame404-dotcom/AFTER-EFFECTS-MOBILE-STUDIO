@@ -6,6 +6,15 @@ package com.aftereffects.mobilestudio.media
  */
 object MediaFormats {
 
+    /**
+     * Plane dimensions (w, h) for a media plane with the given pixel size:
+     * longest side = 1, aspect preserved. Pure — unit tested.
+     */
+    fun planeSizeFor(width: Int, height: Int): Pair<Float, Float> {
+        val aspect = if (height > 0) width.toFloat() / height.toFloat() else 16f / 9f
+        return if (aspect >= 1f) aspect to 1f else 1f to 1f / aspect
+    }
+
     /** How a format is decoded on this app. */
     enum class DecodePath { NATIVE, IMAGE_DECODER, SVG_LIB, FFPEG, FRAMES, UNSUPPORTED }
 

@@ -136,6 +136,18 @@ object MeshPrimitives {
         return m
     }
 
+    /** Upright media plane (XY, facing +Z) — images/videos face the default camera. */
+    fun planeXY(sx: Float = 1f, sy: Float = 1f): EditableMesh {
+        val m = builder()
+        val x = sx / 2; val y = sy / 2
+        val a = m.let { it.px.add(-x); it.py.add(-y); it.pz.add(0f); it.uvU.add(0f); it.uvV.add(1f); it.px.size - 1 }
+        val b = m.let { it.px.add(x); it.py.add(-y); it.pz.add(0f); it.uvU.add(1f); it.uvV.add(1f); it.px.size - 1 }
+        val c = m.let { it.px.add(x); it.py.add(y); it.pz.add(0f); it.uvU.add(1f); it.uvV.add(0f); it.px.size - 1 }
+        val d = m.let { it.px.add(-x); it.py.add(y); it.pz.add(0f); it.uvU.add(0f); it.uvV.add(0f); it.px.size - 1 }
+        m.faces.addAll(listOf(a, b, c)); m.faces.addAll(listOf(a, c, d))
+        return m
+    }
+
     fun disc(r: Float = 0.5f, seg: Int = 28): EditableMesh {
         val m = builder()
         val c = m.let { it.px.add(0f); it.py.add(0f); it.pz.add(0f); it.uvU.add(.5f); it.uvV.add(.5f); it.px.size - 1 }

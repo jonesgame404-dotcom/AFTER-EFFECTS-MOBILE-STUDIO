@@ -23,7 +23,13 @@ import kotlin.math.roundToInt
 object MediaImporter {
 
     sealed class ImportResult {
-        data class Image(val bitmap: Bitmap, val info: MediaFormats.FormatInfo, val hasAlpha: Boolean, val animatedFrames: List<File>? = null) : ImportResult()
+        data class Image(
+            val bitmap: Bitmap,
+            val info: MediaFormats.FormatInfo,
+            val hasAlpha: Boolean,
+            val animatedFrames: List<File>? = null,
+            val sourceFile: File? = null
+        ) : ImportResult()
         data class Video(val file: File, val info: MediaFormats.FormatInfo, val normalized: Boolean) : ImportResult()
         data class Failure(val message: String) : ImportResult()
     }
@@ -73,7 +79,7 @@ object MediaImporter {
             info.kind == "image" || info.kind == "animated" -> {
                 val decoded = decodeImage(context, file, info)
                 if (decoded == null) ImportResult.Failure(MediaFormats.corruptMessage(file.name, FFmpegBridge.error()))
-                else ImportResult.Image(decoded.bitmap, info, decoded.hasAlpha, decoded.frames)
+                else ImportResult.Image(decoded.bitmap, info, decoded.hasAlpha, decoded.frames, file)
             }
             info.kind == "video" -> ImportResult.Video(file, info, false)
             info.kind == "audio" -> ImportResult.Video(file, info, false)
@@ -117,6 +123,8 @@ object MediaImporter {
                 val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
                 if (copy != null) { if (copy !== bmp) bmp.recycle(); bmp = copy }
             }
+            // preserve camera orientation (EXIF) for JPEG/WebP/TIFF-ish sources
+            bmp = applyExifOrientation(file, bmp)
             val alpha = bmp.hasAlpha() || file.extension.lowercase() == "png"
             if (alpha && !bmp.hasAlpha()) {
                 val copy = bmp.copy(Bitmap.Config.ARGB_8888, true)
@@ -124,6 +132,29 @@ object MediaImporter {
             }
             DecodedImage(bmp, alpha, null)
         } catch (t: Throwable) { null }
+    }
+
+    /** Rotate/flip a bitmap to match its EXIF orientation tag. */
+    fun applyExifOrientation(file: File, bmp: Bitmap): Bitmap {
+        return try {
+            val exif = android.media.ExifInterface(file.absolutePath)
+            val orient = exif.getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            )
+            val m = Matrix()
+            when (orient) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+                android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+                android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+                else -> return bmp
+            }
+            val out = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            if (out !== bmp) bmp.recycle()
+            out
+        } catch (_: Throwable) { bmp }
     }
 
     // ---------- ImageDecoder path (API 28+): HEIC, AVIF-on-12+, animated WebP ----------
