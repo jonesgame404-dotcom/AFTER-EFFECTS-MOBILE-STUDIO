@@ -59,11 +59,20 @@ jobs:
           tail -120 build-output.txt
           exit $STATUS
 
+      - name: Probe dependency availability
+        if: always()
+        run: |
+          echo "=== MAVEN METADATA: ffmpeg-kit-video ===" > probe.txt
+          curl -s https://repo.maven.apache.org/maven2/com/arthenica/ffmpeg-kit-video/maven-metadata.xml >> probe.txt || true
+          echo "=== MAVEN METADATA: androidsvg-aar ===" >> probe.txt
+          curl -s https://repo.maven.apache.org/maven2/com/caverock/androidsvg-aar/maven-metadata.xml >> probe.txt || true
+          cat probe.txt | tail -30
+
       - name: Upload build log on failure
         if: failure()
         run: |
           mkdir -p build-logs
-          (echo "=== TEST OUTPUT ==="; tail -300 test-output.txt 2>/dev/null; echo "=== BUILD OUTPUT ==="; tail -300 build-output.txt 2>/dev/null) > build-logs/build-output.txt || true
+          (echo "=== PROBE ==="; cat probe.txt 2>/dev/null; echo "=== TEST OUTPUT ==="; tail -300 test-output.txt 2>/dev/null; echo "=== BUILD OUTPUT ==="; tail -300 build-output.txt 2>/dev/null) > build-logs/build-output.txt || true
           git config user.email "arena-bot@arena.ai"
           git config user.name "Arena Bot"
           git add build-logs/build-output.txt
