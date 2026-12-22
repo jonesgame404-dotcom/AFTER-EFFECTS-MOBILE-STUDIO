@@ -89,7 +89,7 @@ object FFmpegBridge {
     }
 
     fun cancelAll() {
-        try { com.arthenica.ffmpegkit.FFmpegKitConfig.cancel() } catch (_: Throwable) {}
+        try { com.arthenica.ffmpegkit.FFmpegKit.cancel() } catch (_: Throwable) {}
     }
 
     /** Convert any decodable image (TIFF/EXR/HDR/AVIF/HEIC/...) to PNG. */
