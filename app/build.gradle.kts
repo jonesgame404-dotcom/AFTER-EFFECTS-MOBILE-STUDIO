@@ -79,8 +79,9 @@ dependencies {
     implementation("androidx.media3:media3-common:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
 
-    // FFmpeg for formats Android cannot decode natively (AVI, MPEG-PS, TIFF, EXR, HDR, transcoding)
-    implementation("com.arthenica:ffmpeg-kit-full:6.0-2")
+    // FFmpeg for formats Android cannot decode natively (AVI, MPEG-PS, TIFF, EXR, HDR, transcoding).
+    // Maintained drop-in fork of the retired com.arthenica:ffmpeg-kit-video — same com.arthenica.ffmpegkit API.
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-video:8.1.9")
 
     // SVG rendering
     implementation("com.caverock:androidsvg-aar:1.4")
