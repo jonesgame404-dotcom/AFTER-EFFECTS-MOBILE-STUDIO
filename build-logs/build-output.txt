@@ -36,41 +36,33 @@ For more details see https://docs.gradle.org/8.7/release-notes.html
 Starting a Gradle Daemon (subsequent builds will be faster)
 Calculating task graph as no cached configuration is available for tasks: :app:testDebugUnitTest
 > Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
 > Task :app:preDebugBuild UP-TO-DATE
 > Task :app:checkKotlinGradlePluginConfigurationErrors
-> Task :app:generateDebugBuildConfig
 > Task :app:generateDebugResValues
+> Task :app:generateDebugBuildConfig
 > Task :app:generateDebugResources
 > Task :app:mapDebugSourceSetPaths
 > Task :app:dataBindingMergeDependencyArtifactsDebug
-> Task :app:createDebugCompatibleScreenManifests
 > Task :app:checkDebugAarMetadata
+> Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug
 > Task :app:javaPreCompileDebug
-> Task :app:preDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompileDebugUnitTest
 > Task :app:processDebugMainManifest
-> Task :app:packageDebugResources
 > Task :app:processDebugManifest
 > Task :app:processDebugManifestForPackage
-> Task :app:parseDebugLocalResources
+> Task :app:packageDebugResources
 > Task :app:mergeDebugResources
+> Task :app:parseDebugLocalResources
 > Task :app:dataBindingGenBaseClassesDebug
 > Task :app:processDebugResources
+> Task :app:compileDebugKotlin
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:144:57 Type mismatch: inferred type is Float but Int was expected
+e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:144:73 The integer literal does not conform to the expected type Float
 
 > Task :app:compileDebugKotlin FAILED
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/FFmpegBridge.kt:64:33 Type mismatch: inferred type is Long but Int was expected
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/FFmpegBridge.kt:65:33 Type mismatch: inferred type is Long but Int was expected
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:139:39 Unresolved reference: width
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:140:39 Unresolved reference: height
-e: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/app/src/main/java/com/aftereffects/mobilestudio/media/MediaImporter.kt:142:37 Overload resolution ambiguity: 
-public inline fun max(a: Double, b: Double): Double defined in kotlin.math
-public inline fun max(a: Float, b: Float): Float defined in kotlin.math
-public inline fun max(a: Int, b: Int): Int defined in kotlin.math
-public inline fun max(a: Long, b: Long): Long defined in kotlin.math
-public inline fun max(a: UInt, b: UInt): UInt defined in kotlin.math
-public inline fun max(a: ULong, b: ULong): ULong defined in kotlin.math
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797922816023.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797923004087.json
 
 FAILURE: Build failed with an exception.
 
@@ -279,7 +271,7 @@ Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilat
 	... 2 more
 
 
-BUILD FAILED in 1m 23s
+BUILD FAILED in 1m 35s
 20 actionable tasks: 20 executed
 Configuration cache entry stored.
 === BUILD OUTPUT ===
