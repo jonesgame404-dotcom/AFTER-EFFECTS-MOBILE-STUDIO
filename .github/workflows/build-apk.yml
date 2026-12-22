@@ -62,11 +62,11 @@ jobs:
       - name: Probe dependency availability
         if: always()
         run: |
-          echo "=== MAVEN METADATA: ffmpeg-kit-video ===" > probe.txt
-          curl -s https://repo.maven.apache.org/maven2/com/arthenica/ffmpeg-kit-video/maven-metadata.xml >> probe.txt || true
-          echo "=== MAVEN METADATA: androidsvg-aar ===" >> probe.txt
-          curl -s https://repo.maven.apache.org/maven2/com/caverock/androidsvg-aar/maven-metadata.xml >> probe.txt || true
-          cat probe.txt | tail -30
+          echo "=== LISTING: com/arthenica/ ===" > probe.txt
+          curl -s https://repo.maven.apache.org/maven2/com/arthenica/ | grep -o 'href="[^"]*"' >> probe.txt || true
+          echo "=== MAVEN METADATA: ffmpeg-kit-full ===" >> probe.txt
+          curl -s https://repo.maven.apache.org/maven2/com/arthenica/ffmpeg-kit-full/maven-metadata.xml >> probe.txt || true
+          cat probe.txt | tail -60
 
       - name: Upload build log on failure
         if: failure()
