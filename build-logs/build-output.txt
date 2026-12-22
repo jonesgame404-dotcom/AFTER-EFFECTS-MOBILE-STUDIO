@@ -1,3 +1,36 @@
+=== PROBE ===
+=== MAVEN METADATA: ffmpeg-kit-video ===
+<html>
+<head><title>404 Not Found</title></head>
+<body bgcolor="white">
+<center><h1>404 Not Found</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+<!-- a padding to disable MSIE and Chrome friendly error page -->
+<!-- a padding to disable MSIE and Chrome friendly error page -->
+<!-- a padding to disable MSIE and Chrome friendly error page -->
+<!-- a padding to disable MSIE and Chrome friendly error page -->
+<!-- a padding to disable MSIE and Chrome friendly error page -->
+<!-- a padding to disable MSIE and Chrome friendly error page -->
+
+
+
+=== MAVEN METADATA: androidsvg-aar ===
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+  <groupId>com.caverock</groupId>
+  <artifactId>androidsvg-aar</artifactId>
+  <versioning>
+    <latest>1.4</latest>
+    <release>1.4</release>
+    <versions>
+      <version>1.3</version>
+      <version>1.4</version>
+    </versions>
+    <lastUpdated>20190528122544</lastUpdated>
+  </versioning>
+</metadata>
 === TEST OUTPUT ===
 
 Welcome to Gradle 8.7!
@@ -11,14 +44,14 @@ For more details see https://docs.gradle.org/8.7/release-notes.html
 
 Starting a Gradle Daemon (subsequent builds will be faster)
 Calculating task graph as no cached configuration is available for tasks: :app:testDebugUnitTest
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797921866066.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797922063256.json
 
 FAILURE: Build failed with an exception.
 
 * What went wrong:
 Configuration cache state could not be cached: field `compileTimeDependencies` of task `:app:dataBindingMergeDependencyArtifactsDebug` of type `com.android.build.gradle.internal.tasks.databinding.DataBindingMergeDependencyArtifactsTask`: error writing value of type 'org.gradle.api.internal.artifacts.configurations.ResolutionBackedFileCollection'
 > Could not resolve all files for configuration ':app:debugCompileClasspath'.
-   > Could not find com.arthenica:ffmpeg-kit-video:6.0-2.
+   > Could not find com.arthenica:ffmpeg-kit-video:6.0.
      Required by:
          project :app
 
@@ -206,11 +239,11 @@ Caused by: org.gradle.api.internal.artifacts.ivyservice.DefaultLenientConfigurat
 	at org.gradle.configurationcache.serialization.DefaultWriteContext.write(Contexts.kt:87)
 	at org.gradle.configurationcache.serialization.beans.BeanPropertyWriterKt.writeNextProperty(BeanPropertyWriter.kt:98)
 	... 156 more
-Caused by: org.gradle.internal.resolve.ModuleVersionNotFoundException: Could not find com.arthenica:ffmpeg-kit-video:6.0-2.
+Caused by: org.gradle.internal.resolve.ModuleVersionNotFoundException: Could not find com.arthenica:ffmpeg-kit-video:6.0.
 Required by:
     project :app
 
 
-BUILD FAILED in 55s
+BUILD FAILED in 1m 8s
 Configuration cache entry discarded due to serialization error.
 === BUILD OUTPUT ===
