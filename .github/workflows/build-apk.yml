@@ -106,7 +106,12 @@ jobs:
           fi
           NAME="MyPersonalAIAssistant-v${VER}.apk"
           cp "$APK" "release/${NAME}"
-          gh release upload "$TAG" "release/${NAME}" --clobber || true
+          # The in-app updater (frontend/src/lib/update.ts pick) matches per-chip asset names
+          # ending in -arm64.apk / -x86_64.apk and checks GitHub's sha256 digest. This APK is
+          # universal (arm64-v8a + x86_64), so the same file is published under both names.
+          cp "$APK" "release/MyPersonalAIAssistant-v${VER}-arm64.apk"
+          cp "$APK" "release/MyPersonalAIAssistant-v${VER}-x86_64.apk"
+          gh release upload "$TAG" "release/${NAME}" "release/MyPersonalAIAssistant-v${VER}-arm64.apk" "release/MyPersonalAIAssistant-v${VER}-x86_64.apk" --clobber || true
           mkdir -p build-logs
           echo "release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" > build-logs/release.txt
           echo "asset: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${NAME}" >> build-logs/release.txt
