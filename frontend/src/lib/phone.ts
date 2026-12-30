@@ -273,33 +273,42 @@ export function cameraCommand(said: string, now: Cam): Cam | 'on' | 'off' | null
   return /^((open|start|turn on) (vision|camera)|vision)$/.test(s) ? 'on' : null;
 }
 
+/** The three looks: the orb, OpenUltron's humanoid (desktop), and the new holographic female ARIA (phone). */
+export type LookId = 'orb' | 'humanoid' | 'holo';
+
 /** "switch to humanoid", "can you change to your human form", "back to the orb": which look, or null. */
-export function lookCommand(said: string): 'orb' | 'humanoid' | null {
+export function lookCommand(said: string): LookId | null {
   const s = said
     .toLowerCase()
     .replace(/ऑर्ब|ओर्ब|और्ब|(ऑब|ओब|और|ऑफ)(?= मोड)/g, 'orb')
-    .replace(/ह्यू?मै?नॉ?[^ ]*ड|होलोग्राम|इंसान(?= मोड)/g, 'humanoid')
+    .replace(/ह्यू?मै?नॉ?[^ ]*ड|इंसान(?= मोड)/g, 'humanoid')
+    .replace(/होलोग्राम/g, 'holo')
     .replace(/मोड/g, 'mode')
     .replace(/[^a-z ]/g, ' ')
-    .replace(/\b(orb|ob|humanoid)mode\b/g, '$1 mode')
+    .replace(/\b(orb|ob|humanoid|holo)mode\b/g, '$1 mode')
     .replace(/\b(do|kar do|karo|kar|de do|ho jao|ban ?jao|jao|me|mein|main) *$/, '') // "orb mode kar do"
-    .replace(/\b(humanoids|hologram|sentinel|human (oid|void|id|form|version(?! (of|for)\b)|mode|look|avatar)|(humanity|humane|human eyed|android) (mode|form|look))\b/g, 'humanoid')
+    // The assistant's new holographic female form (MY PERSONAL AI ASSISTANT) is its own look.
+    .replace(/\b(holograms?|holographic|holo|aria)\b/g, ' holo ')
+    .replace(/\b(humanoids|sentinel|human (oid|void|id|form|version(?! (of|for)\b)|mode|look|avatar)|(humanity|humane|human eyed|android) (mode|form|look))\b/g, 'humanoid')
     // Speech recognition writes "orb" as one of these. Only before "mode", where they mean nothing else.
     .replace(/\b(orbs|ob|o b|obi|obe|or|ore|oar|arb|orp|aub|aur|org|orbit|off|of|all|op|herb|web|ball) (mode|mod|mood|form|look)\b/g, 'orb')
     .replace(/\bback to (the )?(orbs|ob|o b|obe|arb|orp|orbit)\b/g, 'orb')
     .replace(/^\s*((ultron|please|hey|ok|okay) )*((can|could|will|would) you )?/, '');
   // A short request that names the look. Questions and jobs about it go to the AI.
-  if (s.length > 70 || !/\b(humanoid|orb)\b/.test(s)) return null;
+  if (s.length > 70 || !/\b(holo|humanoid|orb)\b/.test(s)) return null;
   if (/\b(what|why|how|who|when|is|are|does|do|did|explain|tell|about|search|find|play|message|send|call|write|rewrite|draw|picture|photo|video|buy|remind|remember|news|google|youtube|open the camera)\b/.test(s)) return null;
+  // The hologram wins when named, then the orb, otherwise the humanoid.
+  if (/\bholo\b/.test(s)) return 'holo';
   return /\borb\b(?!.*humanoid)|\b(off|close|stop|exit|quit|leave|disable|hide|remove)\b/.test(s) ? 'orb' : 'humanoid';
 }
 
 /** The AI answers with this when it understood a wish for another look that lookCommand missed. Now and then it copies our own words from the talk so far: they count too, or it would claim a switch that didn't happen. */
-export const askedLook = (reply: string): 'orb' | 'humanoid' | null => {
-  const m = reply.match(/\[look: ?(orb|humanoid)\]|^\W*(?:back to the (?:red |neural )?(orb)|switching to my (humanoid) form)\b/i);
-  return m ? ((m[1] ?? m[2] ?? m[3]).toLowerCase() as 'orb' | 'humanoid') : null;
+export const askedLook = (reply: string): LookId | null => {
+  const m = reply.match(/\[look: ?(orb|humanoid|holo)\]|^\W*(?:back to the (?:red |neural )?(orb)|switching to my (humanoid|hologram|holographic) form)\b/i);
+  const raw = (m?.[1] ?? m?.[2] ?? m?.[3])?.toLowerCase();
+  return raw ? (raw.replace(/^hologra\w*$/, 'holo') as LookId) : null;
 };
-export const LOOK_SAID = { orb: 'Back to the orb.', humanoid: 'Switching to my humanoid form.' };
+export const LOOK_SAID = { orb: 'Back to the orb.', humanoid: 'Switching to my humanoid form.', holo: 'Switching to my hologram.' };
 
 type Msg = { role: string; content: string };
 /** Standalone phone: put the camera picture into the last question (OpenAI image format). */
@@ -318,6 +327,6 @@ export function isBlack(px: Uint8ClampedArray): boolean {
   return true;
 }
 
-/** What the phone draws: the humanoid only once it can be seen, and never over the camera's buttons. */
-export const shownLook = (look: 'orb' | 'humanoid', ready: boolean, camera: boolean): 'orb' | 'humanoid' =>
-  look === 'humanoid' && ready && !camera ? 'humanoid' : 'orb';
+/** What the phone draws: the humanoid or hologram only once it can be seen, and never over the camera's buttons. */
+export const shownLook = (look: LookId, ready: boolean, camera: boolean): LookId =>
+  look !== 'orb' && ready && !camera ? look : 'orb';

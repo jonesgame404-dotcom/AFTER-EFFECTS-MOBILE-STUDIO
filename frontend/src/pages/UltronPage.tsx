@@ -3,7 +3,7 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
-import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, localModel, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, localModel, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type LookId, type PhoneLink } from '../lib/phone';
 import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats, renameChat, saveTurn, setLines, switchChat, type ChatLine, type Chats } from '../lib/chats';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { awake, giveUp, playOut } from '../lib/awake';
@@ -53,7 +53,7 @@ const REPO = 'github.com/codeWithNitish01/OpenUltron';
 const INSTAGRAM = 'mrashwathama';
 
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
-type Look = 'orb' | 'humanoid';
+type Look = LookId; // 'orb' | 'humanoid' | 'holo' (the holographic female assistant, phone)
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
@@ -696,17 +696,19 @@ export function UltronPage() {
   // Ultron's look (orb or humanoid) is saved on the server, so a voice command, this panel and the
   // Settings page agree. It is kept apart from the orb settings: switching must not restart the mic loop.
   const [look, setLookState] = useState<Look>(onPhone() ? settings.look : 'orb');
-  // Phone: the humanoid takes a while to load, so the orb stays until it can be seen, and it stays
-  // loaded behind the orb after that. The camera view has no look of its own.
+  // Phone: the humanoid and hologram take a while to load, so the orb stays until one can be seen,
+  // and the loaded one stays behind the orb after that. The camera view has no look of its own.
   const [headReady, setHeadReady] = useState(false);
   const [orbRun, setOrbRun] = useState(0); // counts new starts after the graphics were lost
   const headKept = useRef(false);
-  headKept.current = look === 'humanoid' || (onPhone() && headKept.current);
+  headKept.current = look !== 'orb' || (onPhone() && headKept.current);
   const shown = onPhone() ? shownLook(look, headReady, vision) : look;
   const lookRef = useRef<Look>('orb');
   lookRef.current = shown;
   const setLook = (v: Look) => {
     setLookState(v);
+    // A different figure has to finish loading before it can be shown.
+    setHeadReady(false);
     if (onPhone()) return; // the phone's look is its own
     fetch(`${hub()}/v1/ultron/sentinel?on=${v === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => undefined);
   };
@@ -715,36 +717,47 @@ export function UltronPage() {
   // It runs from the other local host name, so the browser gives it its own process: its heavy start-up
   // and rendering never stall this window.
   const humanoidRef = useRef<HTMLIFrameElement>(null);
+  // The holographic female assistant (MY PERSONAL AI ASSISTANT): its own frame, its own WebGL scene.
+  const holoRef = useRef<HTMLIFrameElement>(null);
   // Phone: same origin is fine (the sandbox already gives the frame an opaque origin).
   const humanoidOrigin = onPhone() ? '' : `${location.protocol}//${location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'}:${location.port}`;
   useEffect(() => {
     const seen = (e: MessageEvent) => {
-      if (typeof e.data?.ready === 'boolean' && e.source && e.source === humanoidRef.current?.contentWindow) setHeadReady(e.data.ready);
+      if (typeof e.data?.ready !== 'boolean' || !e.source) return;
+      if (e.source === humanoidRef.current?.contentWindow || e.source === holoRef.current?.contentWindow) setHeadReady(e.data.ready);
     };
     window.addEventListener('message', seen);
     return () => window.removeEventListener('message', seen);
   }, []);
   useEffect(() => {
-    if (look !== 'humanoid') return;
+    if (look === 'orb') return;
     const DESKTOP: Record<string, string> = { hearing: 'listening', follow: 'listening', thinking: 'thinking', speaking: 'speaking' };
+    const frame = look === 'holo' ? holoRef.current : humanoidRef.current;
     let desktop = 'idle';
     let sent = '';
     const push = (force = false) => {
       const p = phaseRef.current;
       const state = p !== 'idle' ? p : desktop;
+      // The hologram lip-syncs to a syllable rhythm while it speaks (the phone's TTS gives no levels).
+      const speaking = state === 'speaking';
+      const energy = speaking ? 0.45 + 0.45 * Math.abs(Math.sin(performance.now() / 1000 * 19)) : 0;
       if (state !== sent || force) {
         sent = state;
-        humanoidRef.current?.contentWindow?.postMessage({ state }, '*'); // sandboxed: no origin to name; it only carries a state
+        frame?.contentWindow?.postMessage({ state }, '*'); // sandboxed: no origin to name; it only carries a state
       }
+      if (speaking) frame?.contentWindow?.postMessage({ energy }, '*');
     };
-    const fast = setInterval(push, 150);
-    const slow = setInterval(() => {
-      fetch(hub() + '/v1/ultron/presence', { headers: authHeaders() })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { desktop = DESKTOP[d?.state] ?? 'idle'; push(true); })
-        .catch(() => undefined);
-    }, 700);
-    return () => { clearInterval(fast); clearInterval(slow); };
+    const fast = setInterval(push, 120);
+    const slow =
+      look === 'humanoid'
+        ? setInterval(() => {
+            fetch(hub() + '/v1/ultron/presence', { headers: authHeaders() })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => { desktop = DESKTOP[d?.state] ?? 'idle'; push(true); })
+              .catch(() => undefined);
+          }, 700)
+        : 0;
+    return () => { clearInterval(fast); if (slow) clearInterval(slow); };
   }, [look, humanoidOrigin]);
   // Which side panels are folded away, remembered between visits.
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
@@ -1996,13 +2009,24 @@ export function UltronPage() {
           }}
         />
       )}
-      {headKept.current && (
-        <div className="jv-humanoid" style={covered || look !== 'humanoid' ? { display: 'none' } : shown !== look ? { opacity: 0 } : undefined} aria-hidden>
-          <iframe ref={humanoidRef} src={`${humanoidOrigin}/sentinel/index.html`} title="Ultron humanoid" tabIndex={-1}
-            // its own opaque origin: code it loads from the CDN can never call Ultron's API
-            sandbox="allow-scripts"
-            // Android shows a blank white page until it has loaded
-            style={{ visibility: 'hidden' }} onLoad={(e) => { e.currentTarget.style.visibility = 'visible'; }} />
+      {headKept.current && (look === 'humanoid' || look === 'holo') && (
+        <div
+          className="jv-humanoid"
+          style={covered || (look !== 'humanoid' && look !== 'holo') ? { display: 'none' } : shown !== look ? { opacity: 0 } : undefined}
+          aria-hidden
+        >
+          {look === 'humanoid' ? (
+            <iframe ref={humanoidRef} src={`${humanoidOrigin}/sentinel/index.html`} title="Ultron humanoid" tabIndex={-1}
+              // its own opaque origin: code it loads from the CDN can never call Ultron's API
+              sandbox="allow-scripts"
+              // Android shows a blank white page until it has loaded
+              style={{ visibility: 'hidden' }} onLoad={(e) => { e.currentTarget.style.visibility = 'visible'; }} />
+          ) : (
+            <iframe ref={holoRef} src={onPhone() ? './holo/index.html' : `${humanoidOrigin}/holo/index.html`} title="Holographic assistant" tabIndex={-1}
+              // pure local script: no network, no privileges
+              sandbox="allow-scripts"
+              style={{ visibility: 'hidden' }} onLoad={(e) => { e.currentTarget.style.visibility = 'visible'; }} />
+          )}
         </div>
       )}
       <style>{CSS}</style>
@@ -2035,9 +2059,9 @@ export function UltronPage() {
           onNewChat={() => (showChat(newChat), setSheet(null))}
           onRenameChat={(id, title) => keepChats(() => renameChat(id, title))}
           onDeleteChat={(id) => (id === MAIN && dropQueue(), showChat(() => deleteChat(id)))}
-          waking={look === 'humanoid' && !headReady && !vision}
+          waking={look !== 'orb' && !headReady && !vision}
           update={!!updates.update}
-          onLook={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
+          onLook={() => setLook(look === 'orb' ? 'holo' : 'orb')}
           onVision={() => setVision((v) => !v)}
           onSettings={() => (setSettingsPage('menu'), setShowSettings(true))}
           onCore={onCore}
@@ -3079,11 +3103,13 @@ const CSS = `
   max-height:5.6em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 .jv-cap-user{font-size:14px;color:rgba(255,255,255,.75)}
 .jv-humanoid iframe{width:100%;height:100%;border:0;display:block}
-.jv-look-humanoid .jv-grid{display:none}
-.jv-look-humanoid .jv-core{display:none}
+.jv-look-humanoid .jv-grid,.jv-look-holo .jv-grid{display:none}
+.jv-look-humanoid .jv-core,.jv-look-holo .jv-core{display:none}
 
-.jv-look-humanoid .jv-core-wrap{align-self:end;margin-bottom:6px}
+.jv-look-humanoid .jv-core-wrap,.jv-look-holo .jv-core-wrap{align-self:end;margin-bottom:6px}
 
+/* The holographic assistant: dark blue / cyan / violet cinematic look (MY PERSONAL AI ASSISTANT). */
+.jv-look-holo{background:radial-gradient(120% 70% at 50% 30%,#0b1533 0%,#05070f 62%,#02030a 100%);--acc:#3ee6ff;--panel:rgba(8,14,32,.34)}
 .jv-look-humanoid{background:#030102;--panel:rgba(10,2,3,.28)}
 .jv-top{z-index:2}
 .jv-stage,.jv-bar{z-index:1}

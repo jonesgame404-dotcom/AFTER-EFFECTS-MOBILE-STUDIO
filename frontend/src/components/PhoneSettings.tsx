@@ -43,13 +43,14 @@ const LANGS: Record<Settings['lang'], string> = {
   'es-ES': 'Español',
   'it-IT': 'Italiano',
 };
-type LookId = Settings['orb'] | 'humanoid';
+type LookId = Settings['orb'] | 'holo' | 'humanoid';
 const LOOKS: [LookId, string, string][] = [
-  ['neural', 'Neural orb', 'The red orb that reacts to everything. Ultron’s own'],
+  ['neural', 'Neural orb', 'The orb that reacts to everything'],
   ['classic', 'Web orb', 'A glowing web. Lighter, for older phones'],
-  ['humanoid', 'Humanoid', 'The hologram, full screen'],
+  ['holo', 'Hologram (ARIA)', 'Holographic female assistant: lip-sync, expressions, blue/cyan/violet'],
+  ['humanoid', 'Humanoid', 'The original full-screen humanoid'],
 ];
-const lookOf = (s: Settings): LookId => (s.look === 'humanoid' ? 'humanoid' : s.orb);
+const lookOf = (s: Settings): LookId => (s.look === 'holo' ? 'holo' : s.look === 'humanoid' ? 'humanoid' : s.orb);
 const HELP: [title: string, text: string, say?: string][] = [
   ['Talk to it', 'Tap the orb and speak, or type below.', 'What’s the weather in Pune?'],
   ['Quick commands', 'Alarms, timers, music, volume, calls and opening apps work at once, without an AI key.', 'Set a timer for 10 minutes'],
@@ -240,10 +241,11 @@ export function PhoneSettings(p: Props) {
             <fieldset>
               <legend>Your default look</legend>
               <Card>
-                {LOOKS.filter(([l]) => !web || l !== 'humanoid').map(([l, name, about]) => (
+                {LOOKS.filter(([l]) => !web || (l !== 'humanoid' && l !== 'holo')).map(([l, name, about]) => (
                   <label key={l} className="ps-row">
                     <span><b>{name}</b><small>{about}</small></span>
-                    <input type="radio" name="look" checked={lookOf(s) === l} onChange={() => p.onLook(l === 'humanoid' ? 'humanoid' : 'orb', l === 'humanoid' ? s.orb : l)} />
+                    <input type="radio" name="look" checked={lookOf(s) === l}
+                      onChange={() => p.onLook(l === 'humanoid' ? 'humanoid' : l === 'holo' ? 'holo' : 'orb', l === 'humanoid' || l === 'holo' ? s.orb : l)} />
                   </label>
                 ))}
               </Card>

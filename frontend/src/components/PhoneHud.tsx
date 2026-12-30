@@ -99,7 +99,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   log: Line[];
   heard: string;
   callMe: string;
-  look: 'orb' | 'humanoid';
+  look: 'orb' | 'humanoid' | 'holo';
   waking: boolean; // the humanoid is loading
   update: boolean; // a new version is out: a dot on Settings
   vision: boolean;
@@ -160,7 +160,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
           <span className={p.linked ? 'on' : ''}>{p.linked ? 'Linked to your PC' : native ? 'Standalone' : 'Not linked'}</span>
         </div>
         {native && (
-          <button className="ph-ico" onClick={p.onLook} aria-label={p.look === 'orb' ? 'Show the humanoid' : 'Show the orb'}>
+          <button className="ph-ico" onClick={p.onLook} aria-label={p.look === 'orb' ? 'Show the hologram' : 'Show the orb'}>
             {p.look === 'orb' ? <PersonStanding size={22} /> : <Orbit size={22} />}
           </button>
         )}
@@ -301,7 +301,7 @@ const CSS = `
 .jv-thinking .ph-aura{opacity:.85}
 .jv-thinking .ph-aura::before,.jv-thinking .ph-aura::after{animation-duration:2.4s}
 @keyframes ph-drift{from{transform:translate3d(-7%,4%,0) scale(1)}to{transform:translate3d(9%,-7%,0) scale(1.12)}}
-.jv-look-humanoid .ph-aura{opacity:.35}
+.jv-look-humanoid .ph-aura,.jv-look-holo .ph-aura{opacity:.35}
 .ph-top{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 22px}
 .ph-id{flex:1;min-width:0}
 .ph-id b{display:block;font-weight:500;font-size:15px;letter-spacing:.26em}
@@ -318,10 +318,11 @@ const CSS = `
 .ph-core svg .arc{opacity:0;transition:opacity .4s;transform-origin:center;stroke:var(--warm);stroke-linecap:round}
 .jv-thinking .ph-core svg{opacity:.8}
 .jv-thinking .ph-core svg .arc{opacity:1;animation:jv-rot 1.3s linear infinite}
-.jv-look-humanoid .ph-core{opacity:0;flex:1 1 auto;height:0}
+.jv-look-humanoid .ph-core,.jv-look-holo .ph-core{opacity:0;flex:1 1 auto;height:0}
 .jv-look-humanoid .ph::after{content:"";position:absolute;inset:auto 0 0;height:52%;z-index:-1;background:linear-gradient(transparent,rgba(5,1,2,.92) 62%);pointer-events:none}
+.jv-look-holo .ph::after{content:"";position:absolute;inset:auto 0 0;height:52%;z-index:-1;background:linear-gradient(transparent,rgba(5,7,15,.92) 62%);pointer-events:none}
 .ph-say{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;padding:4px 26px 18px;margin-bottom:auto;text-align:center}
-.jv-look-humanoid .ph-say{margin-bottom:0}
+.jv-look-humanoid .ph-say,.jv-look-holo .ph-say{margin-bottom:0}
 .ph-state{margin:0 0 10px;font-size:14px;color:var(--muted)}
 .jv-listening .ph-state,.jv-speaking .ph-state{color:color-mix(in srgb,var(--acc) 45%,#fff)}
 .ph-head{margin:0;max-width:34ch;min-height:0;overflow-y:auto;overflow-wrap:anywhere;text-wrap:balance;font-weight:300;letter-spacing:-.02em;color:var(--text);scrollbar-width:none;animation:ph-up .5s var(--spring)}

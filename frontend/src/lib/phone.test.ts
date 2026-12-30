@@ -36,7 +36,12 @@ describe('lookCommand', () => {
     ['Ultron, can you switch to your humanoid form?', 'humanoid'],
     ['change to human version please', 'humanoid'],
     ['go back to humanoid', 'humanoid'],
-    ['turn on the hologram', 'humanoid'],
+    ['turn on the hologram', 'holo'],
+    ['switch to hologram mode', 'holo'],
+    ['show me your holographic form', 'holo'],
+    ['Aria mode', 'holo'],
+    ['holo', 'holo'],
+    ['होलोग्राम मोड', 'holo'],
     ['Turn into your humanoid version now', 'humanoid'],
     ['I want you to transform into a humanoid', 'humanoid'],
     ['switch from the orb to humanoid', 'humanoid'],
@@ -74,6 +79,8 @@ it('reads the look the AI chose', () => {
   expect(askedLook('Of course. [Look: Humanoid]')).toBe('humanoid');
   expect(askedLook('Back to the red orb.')).toBe('orb'); // said without the tag, so nothing had changed
   expect(askedLook('Switching to my humanoid form.')).toBe('humanoid');
+  expect(askedLook('[look: holo]')).toBe('holo');
+  expect(askedLook('Switching to my hologram form.')).toBe('holo');
   expect(askedLook('Take a look: orb weavers are spiders.')).toBeNull();
   expect(askedLook('I can go back to the orb if you like.')).toBeNull();
 });
@@ -104,6 +111,9 @@ it('draws the orb until the humanoid can be seen, and in the camera view', () =>
   expect(shownLook('humanoid', true, false)).toBe('humanoid');
   expect(shownLook('humanoid', true, true)).toBe('orb');
   expect(shownLook('orb', true, false)).toBe('orb');
+  expect(shownLook('holo', false, false)).toBe('orb');
+  expect(shownLook('holo', true, false)).toBe('holo');
+  expect(shownLook('holo', true, true)).toBe('orb');
 });
 
 // ------------------------------------------------------- the web app on a phone
