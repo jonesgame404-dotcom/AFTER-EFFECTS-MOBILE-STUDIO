@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { airStatus, deviceInfo, voicesFor, type AirStatus, type DeviceInfo } from '../lib/air';
 import { onNativePhone } from '../lib/phone';
+import { AIR_CSS } from './airCss';
 
 /**
  * Diagnostics (MY PERSONAL AI ASSISTANT): a plain health check — versions, device, what is
@@ -35,6 +36,7 @@ export function PhoneDiagnostics() {
 
   return (
     <>
+      <style>{AIR_CSS}</style>
       {err && <p className="jv-hint" role="alert">{err}</p>}
       <div className="ps-card air-card">
         <h4>App</h4>

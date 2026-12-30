@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { airStatus, memoryClear, openSettingsPage, type AirStatus } from '../lib/air';
 import { onNativePhone } from '../lib/phone';
+import { AIR_CSS } from './airCss';
 
 /**
  * Privacy & permissions (MY PERSONAL AI ASSISTANT): what the assistant can access, what is
@@ -46,6 +47,7 @@ export function PhonePrivacy() {
 
   return (
     <>
+      <style>{AIR_CSS}</style>
       {err && <p className="jv-hint" role="alert">{err}</p>}
       {cleared && <p className="jv-hint" role="status">{cleared}</p>}
       <div className="ps-card air-card">

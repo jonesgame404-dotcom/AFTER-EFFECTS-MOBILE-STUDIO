@@ -23,6 +23,7 @@ import { PhoneHud, PilotAbout, PilotButton, useBack, type PilotCard, type Sheet 
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
+import { PhoneControl } from '../components/PhoneControl';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { Tip } from '../components/Tip';
@@ -759,6 +760,46 @@ export function UltronPage() {
         : 0;
     return () => { clearInterval(fast); if (slow) clearInterval(slow); };
   }, [look, humanoidOrigin]);
+  // Hands-free barge-in on Android: while the phone speaks, listen in short bursts and stop
+  // when you say "stop"/"wait" or talk clearly over it. Echo of its own voice is filtered out
+  // (isBargeIn / STOP_WORDS), and the recognizer runs only while a reply is actually playing.
+  useEffect(() => {
+    if (!onNativePhone() || phase !== 'speaking' || !settings.bargeIn) return;
+    let alive = true;
+    let fails = 0;
+    const loop = () => {
+      if (!alive) return;
+      listenOnce(settingsRef.current.lang)
+        .then((said) => {
+          if (!alive) return;
+          fails = 0;
+          if (!said) return loop();
+          const text = said.trim();
+          if (STOP_WORDS.test(text) || isBargeIn(text, spokenRef.current) || isBargeIn(text, spokenRef.current + ' ' + text)) {
+            alive = false;
+            interrupt();
+            resume();
+            // Carry the interruption through as a new request when it was words, not just "stop".
+            if (!STOP_WORDS.test(text) && text.length > 2) void respond(text, false);
+            return;
+          }
+          loop();
+        })
+        .catch(() => {
+          // Some phones' recognizer fights the voice engine while it speaks: give up quietly
+          // after a few tries rather than cut the reply short. Tapping the core still stops it.
+          if (alive && ++fails < 3) setTimeout(loop, 600);
+        });
+    };
+    const t = setTimeout(loop, 500);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+    // restart only when the speaking phase changes; the refs keep the latest settings
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
   // Which side panels are folded away, remembered between visits.
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('ultron.folded') || '{}'); } catch { return {}; }
@@ -2068,6 +2109,7 @@ export function UltronPage() {
           onDraft={setDraft}
           onAsk={ask}
           orb={<canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
+          phone={<PhoneControl />}
           activity={
             stats?.actions?.length ? (
               <ol className="jv-feed">

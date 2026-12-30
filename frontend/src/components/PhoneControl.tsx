@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AIR_CSS } from './airCss';
 import {
   airAvailable,
   deviceInfo,
@@ -84,6 +85,7 @@ export function PhoneControl() {
 
   return (
     <>
+      <style>{AIR_CSS}</style>
       {err && <p className="jv-hint" role="alert">{err}</p>}
       <Card>
         <h4>Device</h4>

@@ -14,7 +14,7 @@ import { lessons, unlearn, type Lesson } from '../lib/teach';
  */
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
-export type Sheet = 'chat' | 'activity' | 'pc';
+export type Sheet = 'chat' | 'activity' | 'pc' | 'phone';
 
 const IDEAS = ['Plan my day', 'What’s in the news today?', 'Explain something new to me'];
 
@@ -109,6 +109,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   draft: string;
   orb: ReactNode;
   activity: ReactNode;
+  phone: ReactNode; // the phone control dashboard (battery, volume, flashlight, apps)
   pc: ReactNode;
   sheet: Sheet | null;
   onSheet: (s: Sheet | null) => void;
@@ -229,9 +230,9 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
           <section className="ph-sheet" role="dialog" aria-label="Chat and activity" onClick={(e) => e.stopPropagation()}>
             <header>
               <div className="ph-tabs" role="tablist">
-                {(['chat', 'activity', 'pc'] as const).map((t) => (
+                {(['chat', 'activity', 'phone', 'pc'] as const).filter((t) => t !== 'phone' || native).map((t) => (
                   <button key={t} role="tab" aria-selected={p.sheet === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Chat', activity: 'Activity', pc: 'My PC' }[t]}
+                    {{ chat: 'Chat', activity: 'Activity', phone: 'My phone', pc: 'My PC' }[t]}
                   </button>
                 ))}
               </div>
@@ -246,6 +247,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
                   <p className="ph-empty">Your chats with Ultron show up here.</p>
                 ))}
               {p.sheet === 'activity' && p.activity}
+              {p.sheet === 'phone' && p.phone}
               {p.sheet === 'pc' && p.pc}
             </div>
           </section>

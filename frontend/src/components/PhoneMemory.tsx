@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { memoryClear, memoryGet, memorySet } from '../lib/air';
 import { onNativePhone } from '../lib/phone';
 import { MAIN, openChat, readChats, type Chat } from '../lib/chats';
+import { AIR_CSS } from './airCss';
 
 /**
  * Memory & history (MY PERSONAL AI ASSISTANT): the things you asked the assistant to remember
@@ -77,6 +78,7 @@ export function PhoneMemory() {
 
   return (
     <>
+      <style>{AIR_CSS}</style>
       {err && <p className="jv-hint" role="alert">{err}</p>}
       {saved && <p className="jv-hint" role="status">{saved}</p>}
 

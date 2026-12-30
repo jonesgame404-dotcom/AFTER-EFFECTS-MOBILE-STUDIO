@@ -1,11 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import { airAvailable, addReminder, listReminders, removeReminder, updateReminder, type Reminder } from '../lib/air';
+import { AIR_CSS } from './airCss';
 
 /**
  * Reminders & routines (MY PERSONAL AI ASSISTANT): real Android alarms/reminders that ring with
  * the app closed, in private no-backup storage. Add one by voice ("remind me at 7 to take my
  * medicine") or here. Routines stay in OpenUltron's own routines store and are run by voice.
  */
+type Routine = { say: string; steps: string[] };
+const readRoutines = (): Routine[] => {
+  try {
+    const kept = JSON.parse(localStorage.getItem('ultron.phone.routines') || '[]');
+    return Array.isArray(kept) ? kept.filter((r) => typeof r?.say === 'string' && Array.isArray(r.steps)) : [];
+  } catch {
+    return [];
+  }
+};
+const saveRoutines = (items: Routine[]) => localStorage.setItem('ultron.phone.routines', JSON.stringify(items));
+
 const REPEATS: [Reminder['repeat'], string][] = [
   ['', 'Once'],
   ['daily', 'Every day'],
@@ -28,6 +40,7 @@ export function PhoneReminders() {
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [routines, setRoutines] = useState<Routine[]>(readRoutines);
 
   const refresh = useCallback(() => {
     if (!native) return;
@@ -66,6 +79,7 @@ export function PhoneReminders() {
 
   return (
     <>
+      <style>{AIR_CSS}</style>
       {err && <p className="jv-hint" role="alert">{err}</p>}
       {msg && <p className="jv-hint" role="status">{msg}</p>}
       <div className="ps-card air-card">
@@ -112,6 +126,28 @@ export function PhoneReminders() {
         ))}
       </div>
       <p className="jv-hint">Reminders live only on this phone (not in cloud backups) and ring through Android’s alarm system, so they work even after a restart.</p>
+
+      <div className="ps-card air-card">
+        <h4>Routines</h4>
+        <p className="jv-hint">
+          One phrase that does several things. Say: “When I say movie time, volume 40 and turn off the flashlight.” Then just say “movie time”.
+        </p>
+        {routines.length ? (
+          routines.map((r) => (
+            <div key={r.say} className="air-rem">
+              <div>
+                <b>“{r.say}”</b>
+                <small>{r.steps.join(' → ')}</small>
+              </div>
+              <div className="air-btns">
+                <button onClick={() => { const next = routines.filter((x) => x.say !== r.say); saveRoutines(next); setRoutines(next); }}>Delete</button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="jv-hint">No routines yet. Make one by voice, or type: when I say morning, volume 30 and battery.</p>
+        )}
+      </div>
     </>
   );
 }
