@@ -34,19 +34,22 @@ applyTheme();
 // Fetch the API base URL from the Tauri backend before rendering.
 // This ensures ULTRON_PORT is defined in one place (the Rust backend).
 // In non-Tauri environments this is a no-op.
-initApiBase().finally(() => {
-  // Kick off analytics init in the background — it's never awaited so
-  // a slow/failed identity fetch never delays UI render.
-  void initAnalytics();
+initApiBase()
+  // A failed or silent native reply must never leave the app as a blank screen.
+  .catch(() => undefined)
+  .finally(() => {
+    // Kick off analytics init in the background — it's never awaited so
+    // a slow/failed identity fetch never delays UI render.
+    void initAnalytics();
 
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <ErrorBoundary>
-        <BrowserRouter>
-          {/* The Android app is the Ultron HUD only: no desktop setup, dashboard or updater. */}
-          {onPhone() ? <UltronPage /> : <App />}
-        </BrowserRouter>
-      </ErrorBoundary>
-    </StrictMode>,
-  );
-});
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <ErrorBoundary>
+          <BrowserRouter>
+            {/* The Android app is the Ultron HUD only: no desktop setup, dashboard or updater. */}
+            {onPhone() ? <UltronPage /> : <App />}
+          </BrowserRouter>
+        </ErrorBoundary>
+      </StrictMode>,
+    );
+  });

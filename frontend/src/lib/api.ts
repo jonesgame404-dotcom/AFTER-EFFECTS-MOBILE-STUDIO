@@ -50,7 +50,14 @@ export async function initApiBase(): Promise<void> {
   if (!isTauri()) return;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    _tauriApiBase = await invoke<string>('get_api_base');
+    // On Android the answer comes back through the JS bridge asynchronously. If the native
+    // side never answers (an old/broken build), do not wait forever: the app must still draw.
+    const asked = invoke<string>('get_api_base');
+    const answer = await Promise.race([
+      asked,
+      new Promise<null>((done) => setTimeout(() => done(null), 2500)),
+    ]);
+    if (typeof answer === 'string') _tauriApiBase = answer;
   } catch {
     // Command may not exist on older builds; fall through to default.
   }

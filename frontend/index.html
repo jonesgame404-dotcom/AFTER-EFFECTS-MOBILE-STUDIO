@@ -18,11 +18,27 @@
   <script>
     // This phone's browser engine is too old: the app is still empty after 10 s, or it runs but can't be
     // seen (no CSS inset, so every full-screen layer has no size). Old JavaScript on purpose.
+    // In the standalone Android app the same emptiness means the native bridge did not answer,
+    // which is a different thing to say: keep the last error the page saw for the message.
+    var w = typeof window !== 'undefined' ? window : {};
+    w.__bootError = w.__bootError || '';
+    if (w.addEventListener) w.addEventListener('error', function (e) {
+      w.__bootError = (e && (e.message || String(e.error))) || w.__bootError;
+    });
     setTimeout(function () {
       var root = document.getElementById('root');
-      if ((root.childNodes.length && CSS.supports('inset', '0')) || !/Android/.test(navigator.userAgent)) return;
+      var empty = !root.childNodes.length;
+      if ((!empty && CSS.supports('inset', '0')) || !/Android/.test(navigator.userAgent)) return;
+      var app = /PersonalAiAssistant/.test(navigator.userAgent);
       root.style.cssText = 'padding:80px 24px;font:18px/1.5 sans-serif;color:#000;background:#fff';
-      root.textContent = 'Ultron can\'t start here yet. Update "Android System WebView" and Chrome in the Play Store, then open Ultron again.';
+      if (!empty) {
+        root.textContent = 'Ultron can\'t start here yet. Update "Android System WebView" and Chrome in the Play Store, then open Ultron again.';
+      } else if (app) {
+        root.textContent = 'Ultron could not start. Close the app completely (recent apps) and open it again. If it keeps happening, update "Android System WebView" and Chrome in the Play Store, or install the latest APK.' +
+          (w.__bootError ? ' (' + w.__bootError + ')' : '');
+      } else {
+        root.textContent = 'Ultron can\'t start here yet. Update "Android System WebView" and Chrome in the Play Store, then open Ultron again.';
+      }
     }, 10000);
   </script>
   <!-- Standalone Android app: Tauri-compatible IPC over the Activity bridge (no-op elsewhere). -->

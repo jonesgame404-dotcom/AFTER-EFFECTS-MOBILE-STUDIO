@@ -13,19 +13,40 @@ android {
         applicationId = "com.personalai.assistant"
         minSdk = 26
         targetSdk = 37
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 21
+        versionName = "2.0.1"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
+    }
+
+    // One stable key for every build of this app (checked into the repo on purpose: this is a
+    // self-distributed debug app, not a Play Store release). Without a fixed key, every CI run
+    // signed with a throw-away key, so a new APK could not install over the old one and the
+    // in-app updater's install step would be refused by Android.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+        create("release") {
+            storeFile = file("../debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
             isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
         }
         getByName("release") {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

@@ -93,7 +93,17 @@ class PluginBridge(private val activity: Activity) : PluginHost {
         } catch (_: Exception) {
             JSONObject()
         }
-        dispatch(requestId, cmd, args)
+        // Tauri runs plugin commands on the main thread; so do we. The JS bridge calls us on its
+        // own "JavaBridge" thread, and plugins use TextToSpeech, SpeechRecognizer, the audio
+        // service and UI intents, which all expect the main looper.
+        activity.runOnUiThread {
+            try {
+                dispatch(requestId, cmd, args)
+            } catch (e: Throwable) {
+                Log.w(TAG, "dispatch $cmd failed", e)
+                reject(requestId, e.message ?: "failed")
+            }
+        }
     }
 
     @JavascriptInterface

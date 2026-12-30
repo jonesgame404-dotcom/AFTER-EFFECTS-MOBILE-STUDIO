@@ -89,6 +89,12 @@ class MainActivity : ComponentActivity() {
         registerExtendedPlugins()
 
         webView.addJavascriptInterface(bridge, "AndroidBridge")
+        // The bridge answers JS calls through this WebView (evaluateJavascript); without
+        // attachWebView every reply was dropped and the page stayed blank forever.
+        bridge.attachWebView(webView)
+        // Tauri calls Plugin.load(webView) at startup: VoicePlugin creates its TextToSpeech
+        // there, so without this "speak" rejected with "Speech engine not ready".
+        bridge.loadAll()
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain(ASSET_DOMAIN)
@@ -116,11 +122,20 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 Log.i(TAG, "page finished: $url")
             }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                Log.e(TAG, "load error ${error.errorCode} ${error.description} for ${request.url}")
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                Log.e(TAG, "HTTP ${error.statusCode} for ${request.url}")
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                Log.d(TAG, "JS ${msg.message()} (${msg.lineNumber()})")
+                val text = "JS ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})"
+                if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e(TAG, text) else Log.d(TAG, text)
                 return true
             }
 
