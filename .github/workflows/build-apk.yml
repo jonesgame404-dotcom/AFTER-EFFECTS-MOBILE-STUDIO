@@ -6,6 +6,10 @@ name: Build Android APK
 #      original OpenUltron Kotlin plugins under com.ultron.phone) -> debug APK
 # The build log and the APK are committed back to the branch because this repo's
 # runners cannot be downloaded as artifacts from the development sandbox.
+permissions:
+  contents: write
+  actions: read
+
 on:
   push:
     branches:
@@ -25,6 +29,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,6 +72,47 @@ jobs:
             ls -la ../release/
           fi
 
+      - name: Upload the APK as a workflow artifact
+        if: always() && hashFiles('release/MyPersonalAIAssistant-debug.apk') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyPersonalAIAssistant-debug-apk
+          path: release/MyPersonalAIAssistant-debug.apk
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish the APK as a GitHub Release asset
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (type gh >/dev/null && gh --version | head -1) || true
+          APK=release/MyPersonalAIAssistant-debug.apk
+          [ -f "$APK" ] || { echo "no APK, skipping release"; exit 0; }
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-app/app/build.gradle.kts | head -1)
+          VER=${VER:-0.0.0}
+          TAG="android-v${VER}"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c %s "$APK")
+          NOTES=$(printf 'My Personal AI Assistant %s (version %s) — artifact %s.apk\n\nBuilt by CI run %s from commit %s on branch %s. Debug-signed: Android will ask you to allow installing from an unknown developer.\n\nsha256: `%s`\n\nInstall: download the APK on your phone (Android 8.0+, arm64) and open it.' \
+            "$VER" "$VER" "MyPersonalAIAssistant-v${VER}" "$GITHUB_RUN_ID" "${GITHUB_SHA::7}" "$GITHUB_REF_NAME" "$SHA")
+          # Create or update the release, then replace the asset with the fresh build.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "My Personal AI Assistant v${VER} (Android)" --notes "$NOTES" || true
+            gh release delete-asset "$TAG" "MyPersonalAIAssistant-v${VER}.apk" -y || true
+            gh release delete-asset "$TAG" "MyPersonalAIAssistant-debug.apk" -y || true
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "My Personal AI Assistant v${VER} (Android)" --notes "$NOTES" || true
+          fi
+          NAME="MyPersonalAIAssistant-v${VER}.apk"
+          cp "$APK" "release/${NAME}"
+          gh release upload "$TAG" "release/${NAME}" --clobber || true
+          mkdir -p build-logs
+          echo "release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" > build-logs/release.txt
+          echo "asset: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${NAME}" >> build-logs/release.txt
+          cat build-logs/release.txt
+          echo "size: $SIZE"
+
       - name: Commit the build log and APK to the branch
         if: always() && !cancelled()
         run: |
@@ -80,10 +126,12 @@ jobs:
               echo "APK: NOT BUILT"
             fi
           } > build-logs/summary.txt
+          [ -f build-logs/release.txt ] && cat build-logs/release.txt >> build-logs/summary.txt
           cat build-logs/summary.txt
           git config user.email "arena-bot@arena.ai"
           git config user.name "Arena Bot"
           git add -f build-logs/summary.txt
+          [ -f build-logs/release.txt ] && git add -f build-logs/release.txt
           [ -f build-logs/build-output.txt ] && git add -f build-logs/build-output.txt
           [ -f release/MyPersonalAIAssistant-debug.apk ] && git add -f release/MyPersonalAIAssistant-debug.apk
           git commit -m "ci: build log and APK for ${GITHUB_SHA::7} [skip ci]" || true
