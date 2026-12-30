@@ -21,6 +21,13 @@ class UpdateRulesTest {
         )) assertFalse(url, UpdateRules.allowed(url, sha))
     }
 
+    @Test fun thisForksOwnReleasesToo() {
+        val fork = "https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/download"
+        assertTrue(UpdateRules.allowed("$fork/android-v2.0.2/MyPersonalAIAssistant-v2.0.2-arm64.apk", sha))
+        assertFalse(UpdateRules.allowed("$fork/android-v2.0.2/MyPersonalAIAssistant-v2.0.2-arm64.zip", sha))
+        assertFalse(UpdateRules.allowed("https://github.com/someone/AFTER-EFFECTS-MOBILE-STUDIO/releases/download/android-v2.0.2/a.apk", sha))
+    }
+
     @Test fun neverWithoutAFingerprint() {
         assertFalse(UpdateRules.allowed("$base/android-v1.0.4-test/a.apk", ""))
         assertFalse(UpdateRules.allowed("$base/android-v1.0.4-test/a.apk", sha.drop(1)))

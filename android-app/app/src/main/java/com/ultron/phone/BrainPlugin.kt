@@ -7,6 +7,8 @@ import android.content.ContentValues
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -58,6 +60,12 @@ class CloudArgs {
 class Turn {
     var role: String = ""
     var text: String = ""
+}
+
+@InvokeArg
+class GemmaGetArgs {
+    /** True = wait for an unmetered (Wi-Fi) connection; false (default) = use whatever network is up. */
+    var wifiOnly: Boolean = false
 }
 
 @InvokeArg
@@ -232,17 +240,40 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Whether the active connection is metered (mobile data, a metered hotspot). Unknown = not metered. */
+    private fun metered(): Boolean = runCatching {
+        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }.getOrDefault(false)
+
+    /** Is there any network the download can start on right now? */
+    private fun online(): Boolean = runCatching {
+        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        cm.activeNetwork != null
+    }.getOrDefault(true)
+
+    /**
+     * MY PERSONAL AI ASSISTANT: the one-time Gemma download now also works on mobile data.
+     * The original OpenUltron refused metered networks ("setAllowedOverMetered(false)"), which
+     * left anyone without Wi-Fi unable to get the model at all. Passing wifiOnly = true keeps
+     * the old, data-saving behaviour.
+     */
     @Command
     fun gemmaget(invoke: Invoke) {
+        val args = try { invoke.parseArgs(GemmaGetArgs::class.java) } catch (_: Exception) { GemmaGetArgs() }
         val dir = activity.getExternalFilesDir(null) ?: return invoke.reject("This phone has no storage for it")
         downloads.remove(prefs.getLong(ID, -1))
         clearParts()
         if (dir.usableSpace < SIZE + 500_000_000) return invoke.reject("Gemma needs 3 GB of free space. Clear some and try again.")
+        // No network right now is not an error: Android's DownloadManager keeps the request waiting
+        // (state "waiting") and starts as soon as Wi-Fi or mobile data comes back.
         val r = DownloadManager.Request(Uri.parse(MODEL_URL))
             .setTitle("Gemma for Ultron")
             .setDestinationInExternalFilesDir(activity, null, "gemma.part")
-            .setAllowedOverMetered(false) // 2.5 GB: not on mobile data
-        prefs.edit().putLong(ID, downloads.enqueue(r)).remove(GPU_STRIKES).remove(FAILED).commit()
+            .setAllowedOverMetered(!args.wifiOnly) // default: mobile data is fine too
+            .setAllowedOverRoaming(false)
+        prefs.edit().putLong(ID, downloads.enqueue(r)).putBoolean(WIFI_ONLY, args.wifiOnly).remove(GPU_STRIKES).remove(FAILED).commit()
         invoke.resolve()
     }
 
@@ -254,6 +285,9 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             (activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
         }.totalMem
         out.put("lowMemory", ram < 5_500_000_000) // phones sold as "6 GB" report a little less
+        out.put("metered", metered()) // mobile data (or a metered hotspot) is the network now
+        out.put("online", online())
+        out.put("wifiOnly", prefs.getBoolean(WIFI_ONLY, false)) // the download waits for Wi-Fi on purpose
         out.put("done", 0)
         out.put("state", when {
             model.exists() -> "ready"
@@ -270,7 +304,10 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                     }
                     DownloadManager.STATUS_FAILED -> "failed"
                     // Pending too: on Wi-Fi that counts as metered, Android waits without a word (#388).
-                    DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED -> "waiting"
+                    DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED -> {
+                        out.put("reason", num(DownloadManager.COLUMN_REASON).toInt())
+                        "waiting"
+                    }
                     else -> "loading"
                 }
             }
@@ -462,6 +499,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         const val SHA256 = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
         const val ID = "download"
         const val FAILED = "failed"
+        const val WIFI_ONLY = "wifi_only"
         const val GPU_STRIKES = "gpu_strikes"
         const val VAULT_ALIAS = "com.ultron.phone.vault"
         const val VAULT_IV = "iv"

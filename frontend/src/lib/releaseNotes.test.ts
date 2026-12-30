@@ -1,8 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { NOTES, notesSeen, unseenNotes } from './releaseNotes';
 
-// A glob, not an import: the Docker image builds the page without the android folder.
-const [version] = Object.values(import.meta.glob<string>('../../../android/src-tauri/tauri.conf.json', { eager: true, import: 'version' }));
+// The version the app is built with. MY PERSONAL AI ASSISTANT has its own version (2.x) in
+// android-app/app/build.gradle.kts; upstream OpenUltron's tauri.conf.json is the fallback.
+const gradle = Object.values(import.meta.glob<string>('../../../android-app/app/build.gradle.kts', { eager: true, query: '?raw', import: 'default' }))[0] ?? '';
+const version = /versionName\s*=\s*"([^"]+)"/.exec(gradle)?.[1] ??
+  Object.values(import.meta.glob<string>('../../../android/src-tauri/tauri.conf.json', { eager: true, import: 'version' }))[0];
 
 const store = new Map<string, string>();
 beforeEach(() => {

@@ -195,9 +195,12 @@ export function KeyStep({ link, onSave }: { link: PhoneLink; onSave: (l: PhoneLi
 
 export function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; gemma: GemmaState | null; onSave: (l: PhoneLink) => void; onDone?: () => void }) {
   const [note, setNote] = useState('');
+  const [mobile, setMobile] = useState(false); // ask before 2.5 GB of mobile data
   const s = gemma?.state ?? 'none';
   const pct = Math.min(100, Math.round((gemma?.done ?? 0) * 100));
-  const get = () => (setNote(''), void gemmaGet().catch((e) => setNote(errorText(e))));
+  const onMobile = !!gemma?.metered;
+  const waitingWifi = s === 'waiting' && !!gemma?.wifiOnly;
+  const get = (wifiOnly = false) => (setNote(''), void gemmaGet(wifiOnly).catch((e) => setNote(errorText(e))));
   return (
     <>
       <p>Google’s free AI runs inside your phone. It answers and sees pictures without internet, and nothing you say leaves the phone. Cloud keys are smarter and easier on the battery.</p>
@@ -205,15 +208,35 @@ export function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; ge
       {(s === 'none' || s === 'failed') && (
         <>
           {s === 'failed' && !note && <p role="status">The download didn’t finish. Try again.</p>}
-          <button className="jv-reset jv-go" onClick={get}>Download (2.5 GB, on Wi‑Fi)</button>
+          {onMobile && !mobile ? (
+            <>
+              <p>You’re on mobile data. The download is 2.5 GB and will use your data plan.</p>
+              <button className="jv-reset jv-go" onClick={() => setMobile(true)}>Download on mobile data (2.5 GB)</button>
+              <button className="jv-reset" onClick={() => get(true)}>Wait for Wi‑Fi</button>
+            </>
+          ) : (
+            <>
+              <button className="jv-reset jv-go" onClick={() => get(false)}>Download (2.5 GB)</button>
+              <button className="jv-reset" onClick={() => get(true)}>Wait for Wi‑Fi instead</button>
+            </>
+          )}
         </>
       )}
       {(s === 'loading' || s === 'waiting' || s === 'checking') && (
         <>
           <progress max={100} value={s === 'checking' ? 100 : pct} aria-label="Gemma download" />
           <p role="status">
-            {s === 'checking' ? 'Checking the download…' : s === 'waiting' ? `Waiting for Wi‑Fi (${pct}%). Already on Wi‑Fi? Your phone may count it as metered, like a hotspot. Set it to “Unmetered” in the phone’s Wi‑Fi settings.` : `${pct}%. You can leave Ultron, it goes on.`}
+            {s === 'checking'
+              ? 'Checking the download…'
+              : s === 'waiting'
+                ? waitingWifi
+                  ? `Waiting for Wi‑Fi (${pct}%). ${onMobile ? 'You’re on mobile data.' : 'Your phone may count this network as metered, like a hotspot. Set it to “Unmetered” in the phone’s Wi‑Fi settings.'}`
+                  : `Waiting for the network (${pct}%). Connect to Wi‑Fi or mobile data and it goes on.`
+                : `${pct}%.${onMobile ? ' On mobile data.' : ''} You can leave Ultron, it goes on.`}
           </p>
+          {waitingWifi && (
+            <button className="jv-reset" onClick={() => get(false)}>Use mobile data now (2.5 GB)</button>
+          )}
         </>
       )}
       {s === 'ready' && (

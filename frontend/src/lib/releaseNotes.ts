@@ -6,6 +6,21 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '2.0.2',
+    items: [
+      ['Gemma on mobile data', 'The 2.5 GB Gemma download no longer waits for Wi‑Fi. On mobile data Ultron asks first, and you can still choose to wait for Wi‑Fi.'],
+      ['Updates install from this app’s own releases', '“Check for updates” now finds and installs new versions of My Personal AI Assistant.'],
+    ],
+  },
+  {
+    version: '2.0.1',
+    items: [
+      ['Fixed: the app opened to a white “can’t start here” screen', 'The phone bridge now answers at startup, so the assistant appears straight away.'],
+      ['Hologram “ARIA”', 'A new look: a blue‑cyan holographic assistant with lip‑sync. Choose it in Settings, Look and theme, or say “hologram mode”.'],
+      ['Phone control, reminders, memory, privacy and diagnostics', 'New pages in Settings: torch, volume, apps and settings, reminders with routines, remembered facts and an encrypted profile.'],
+    ],
+  },
+  {
     version: '1.0.12',
     items: [
       ['Saved chats', 'Open the chat at the top right to start a new one, switch, rename or delete. Each chat remembers only itself.'],

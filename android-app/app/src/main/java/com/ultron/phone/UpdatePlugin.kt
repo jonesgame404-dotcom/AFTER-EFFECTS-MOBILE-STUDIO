@@ -109,7 +109,11 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
             // Room for the download, our checked copy and the installed app.
             if (activity.cacheDir.usableSpace < mb * 3_000_000) throw PhoneFull()
             id = downloads.enqueue(
-                DownloadManager.Request(Uri.parse(url)).setTitle("Ultron update").setDestinationInExternalFilesDir(activity, null, "update.apk"),
+                DownloadManager.Request(Uri.parse(url)).setTitle("Ultron update")
+                    .setDestinationInExternalFilesDir(activity, null, "update.apk")
+                    // Updates are small; mobile data is fine too (MY PERSONAL AI ASSISTANT).
+                    .setAllowedOverMetered(true)
+                    .setAllowedOverRoaming(false),
             )
         }
         var last = -1L
@@ -162,7 +166,10 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
 
 object UpdateRules {
     const val MAX = 300_000_000L
-    private val FROM = Regex("https://github\\.com/codeWithNitish01/OpenUltron/releases/download/android-v[0-9A-Za-z.-]+/[0-9A-Za-z.-]+\\.apk")
+    // MY PERSONAL AI ASSISTANT: the app updates from THIS fork's releases, not upstream
+    // OpenUltron's (a different package and signing key cannot install over it). Upstream URLs
+    // stay accepted for the original app's own copies of the plugin.
+    private val FROM = Regex("https://github\\.com/(?:codeWithNitish01/OpenUltron|jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO)/releases/download/android-v[0-9A-Za-z.-]+/[0-9A-Za-z.-]+\\.apk")
 
     fun ours(url: String) = FROM.matches(url)
 

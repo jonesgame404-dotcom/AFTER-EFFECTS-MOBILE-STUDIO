@@ -272,7 +272,17 @@ export async function tryKey(link: PhoneLink, p: Provider, key: string): Promise
 }
 
 // ---------------------------------------------------------------------- gemma
-export type GemmaState = { state: 'none' | 'loading' | 'waiting' | 'checking' | 'ready' | 'failed'; done: number; lowMemory: boolean };
+export type GemmaState = {
+  state: 'none' | 'loading' | 'waiting' | 'checking' | 'ready' | 'failed';
+  done: number;
+  lowMemory: boolean;
+  /** Current connection is mobile data (or a metered hotspot). */
+  metered?: boolean;
+  online?: boolean;
+  /** The download is set to wait for Wi-Fi on purpose. */
+  wifiOnly?: boolean;
+  reason?: number;
+};
 export const gemmaState = (): Promise<GemmaState> =>
   invoke<GemmaState>('plugin:ultronbrain|gemmastatus').catch(() => ({ state: 'none', done: 0, lowMemory: false }) as GemmaState);
 /** Load Gemma before you ask, when it is the one that will answer. */
@@ -281,7 +291,12 @@ export async function warmGemma(link: PhoneLink): Promise<void> {
   if (g.state !== 'ready' || g.lowMemory) return;
   if (link.gemmaFirst || !navigator.onLine || !cloudNames(link).length) await invoke('plugin:ultronbrain|gemmawarm').catch(() => undefined);
 }
-export const gemmaGet = (): Promise<void> => invoke('plugin:ultronbrain|gemmaget');
+/**
+ * Start the one-time Gemma download. It uses whatever network is up, mobile data included
+ * (MY PERSONAL AI ASSISTANT); pass wifiOnly to wait for an unmetered network instead.
+ */
+export const gemmaGet = (wifiOnly = false): Promise<void> =>
+  invoke('plugin:ultronbrain|gemmaget', wifiOnly ? { wifiOnly: true } : {});
 export const gemmaDelete = (): Promise<void> => invoke('plugin:ultronbrain|gemmadelete');
 // MY PERSONAL AI ASSISTANT: source and issues point at this fork; upstream OpenUltron stays credited.
 const REPO = 'https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO';

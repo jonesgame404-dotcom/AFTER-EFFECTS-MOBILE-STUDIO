@@ -62,6 +62,11 @@ commit 881ddba:
     hologram look and voice commands, phone control/reminders/privacy/
     diagnostics/memory screens, a gallery photo picker for vision questions,
     and this fork's own update/issue/source links.
+  - Gemma's one-time download (BrainPlugin.gemmaget) now also runs over mobile
+    data instead of waiting for Wi-Fi only; it asks first on a metered network,
+    and wifiOnly = true keeps the original Wi-Fi-only behaviour. The update
+    downloader (UpdatePlugin) accepts this fork's own release URLs and installs
+    them, since the upstream APK has a different package and signing key.
   - A Gradle/CI build that compiles the above into an installable APK.
 
 No Open Ultron code was removed; the original features, plugins, third-party
