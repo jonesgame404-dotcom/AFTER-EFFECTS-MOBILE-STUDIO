@@ -5,7 +5,7 @@ on:
     branches:
       - "arena/438959ab-after-effects-mobile-studio"
     paths-ignore:
-      - "build-logs/**"
+      - "ci-logs/**"
       - "release/**"
   workflow_dispatch:
 
@@ -13,13 +13,30 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
       - name: Probe runner toolchain
         run: |
-          echo "=== java ==="; java -version 2>&1 || true
-          echo "=== ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT ==="
-          ls "$ANDROID_HOME" 2>/dev/null || true
-          echo "=== platforms ==="; ls "$ANDROID_HOME/platforms" 2>/dev/null || true
-          echo "=== build-tools ==="; ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
-          echo "=== node ==="; node --version; npm --version
-          echo "=== gradle ==="; gradle --version 2>/dev/null | head -5 || true
+          mkdir -p ci-logs
+          {
+            echo "=== java ==="; java -version 2>&1 || true
+            echo "=== ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT ==="
+            ls "$ANDROID_HOME" 2>/dev/null || true
+            echo "=== platforms ==="; ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+            echo "=== build-tools ==="; ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
+            echo "=== cmdline-tools ==="; ls "$ANDROID_HOME/cmdline-tools" 2>/dev/null || true
+            echo "=== node ==="; node --version; npm --version
+            echo "=== gradle ==="; gradle --version 2>/dev/null | head -8 || true
+          } > ci-logs/probe.txt
+          cat ci-logs/probe.txt
+      - name: Commit probe log to branch
+        if: always()
+        run: |
+          git config user.email "arena-bot@arena.ai"
+          git config user.name "Arena Bot"
+          git add -f ci-logs/probe.txt
+          git commit -m "ci: probe log [skip ci]" || true
+          git pull --rebase origin "${GITHUB_REF_NAME}" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" || true
