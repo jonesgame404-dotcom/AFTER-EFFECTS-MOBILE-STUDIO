@@ -29,3 +29,41 @@ by the WeSpeaker authors (https://github.com/wenet-e2e/wespeaker), licensed
 under Creative Commons Attribution 4.0
 (https://creativecommons.org/licenses/by/4.0/). It is downloaded at first run
 and used unmodified.
+
+------------------------------------------------------------------------------
+MY PERSONAL AI ASSISTANT (android-app/, package com.personalai.assistant)
+------------------------------------------------------------------------------
+
+This repository also builds "My Personal AI Assistant", a modified Android
+application derived from Open Ultron (https://github.com/codeWithNitish01/OpenUltron)
+under the Apache License, Version 2.0. The original copyright notices and the
+full license text remain in LICENSE and NOTICE and are not changed by the fork.
+
+Changes made for My Personal AI Assistant, compared with Open Ultron at
+commit 881ddba:
+
+  - A standalone Gradle Android project (android-app/) that reuses the original
+    Open Ultron Android plugins (com.ultron.phone: BrainPlugin, CommandPlugin,
+    NoticePlugin, PilotPlugin, PilotService, UpdatePlugin, VoicePlugin and
+    their rules and tests) unmodified in behaviour, behind a Tauri-compatible
+    IPC bridge (app.tauri.*) and a WebView that loads the original web HUD.
+  - New Kotlin plugins under com.personalai.assistant.plugins for phone control
+    (device info, apps, settings pages, flashlight, dialer, SMS composer),
+    media/volume, reminders (AlarmManager), encrypted memory (Android Keystore),
+    photo listing and a diagnostics report. They use official Android APIs only.
+  - Extension (backward compatible, optional arguments) of the original
+    VoicePlugin with pitch, volume, a remembered voice and a voice list, all on
+    the same single TextToSpeech engine.
+  - A procedural holographic female assistant (frontend/public/holo/index.html)
+    with lip-sync, expressions and speaking/listening/thinking states, built
+    with plain WebGL and no third-party assets.
+  - Changes to the web HUD (frontend/): a Kannada interface language, a female
+    voice by default, voice pitch/volume controls, a phone voice picker,
+    hologram look and voice commands, phone control/reminders/privacy/
+    diagnostics/memory screens, a gallery photo picker for vision questions,
+    and this fork's own update/issue/source links.
+  - A Gradle/CI build that compiles the above into an installable APK.
+
+No Open Ultron code was removed; the original features, plugins, third-party
+attributions (OpenJarvis, Stanford Hazy Research, Lee Perry-Smith CC-BY 3.0,
+three.js MIT, WeSpeaker CC-BY 4.0) and the Apache-2.0 license are preserved.

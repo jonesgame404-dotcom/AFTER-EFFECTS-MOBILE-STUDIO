@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, AudioLines, BellRing, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, Smartphone, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, BellRing, Brain, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, Smartphone, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import { onNativePhone, onWebPhone, type PhoneLink } from '../lib/phone';
 import { PhoneVoicePicker } from './PhoneVoicePicker';
@@ -7,6 +7,7 @@ import { PhoneControl } from './PhoneControl';
 import { PhoneReminders } from './PhoneReminders';
 import { PhonePrivacy } from './PhonePrivacy';
 import { PhoneDiagnostics } from './PhoneDiagnostics';
+import { PhoneMemory } from './PhoneMemory';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import type { Settings } from '../pages/UltronPage';
@@ -18,7 +19,7 @@ import { UpdateRow, type UpdateState } from './PhoneUpdate';
  * Settings on the phone, laid out like Android's own: a short menu with the current value under
  * each name, every topic on its own page, and "About and help" last. The PC keeps its drawer.
  */
-export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes' | 'phone' | 'reminders' | 'privacy' | 'diag';
+export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes' | 'phone' | 'reminders' | 'privacy' | 'diag' | 'memory';
 const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', help: 'about', notes: 'about' };
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
@@ -40,6 +41,7 @@ const TITLES: Record<SettingsPage, string> = {
   reminders: 'Reminders & routines',
   privacy: 'Privacy & permissions',
   diag: 'Diagnostics',
+  memory: 'Memory & history',
 };
 const LANGS: Record<Settings['lang'], string> = {
   'en-IN': 'English (India)',
@@ -132,6 +134,7 @@ export function PhoneSettings(p: Props) {
               <Row icon={Palette} name="Look and theme" now={`${LOOKS.find(([l]) => l === lookOf(s))?.[1]}, ${p.accents[s.accent].label}`} onClick={() => go('look')} />
               {!web && <Row icon={Smartphone} name="Phone control" now="Battery, volume, flashlight, apps" onClick={() => go('phone')} />}
               {!web && <Row icon={BellRing} name="Reminders & routines" now="Alarms that ring with the app closed" onClick={() => go('reminders')} />}
+              <Row icon={Brain} name="Memory & history" now="What it remembers and your chats" onClick={() => go('memory')} />
             </Card>
             <Card>
               <Row icon={Heart} name="Support Ultron" now={p.supporter ? `Thank you, ${p.supporter.who}` : 'Ultron is free. Help keep it going'} onClick={() => go('support')} />
@@ -277,6 +280,7 @@ export function PhoneSettings(p: Props) {
         {page === 'reminders' && <PhoneReminders />}
         {page === 'privacy' && <PhonePrivacy />}
         {page === 'diag' && <PhoneDiagnostics />}
+        {page === 'memory' && <PhoneMemory />}
 
         {page === 'support' && <Support supporter={p.supporter} onKey={p.onKey} onSupport={p.onSupport} />}
 
@@ -288,9 +292,13 @@ export function PhoneSettings(p: Props) {
               <Row name="What you can say" now="Examples for everything Ultron does" onClick={() => go('help')} />
               {!web && <Row name="Diagnostics" now="Versions, permissions, speech: a health check" onClick={() => go('diag')} />}
             </Card>
-            <Links from={[['problem', 'Report a problem', 'Opens GitHub. Never post your AI keys'], ['privacy', 'Privacy', 'What leaves your phone, and where it goes'], ['star', 'Source code', 'Open source, by Nitish and contributors']]} />
+            <Links from={[['problem', 'Report a problem', 'Opens GitHub. Never post your AI keys'], ['privacy', 'Privacy', 'What leaves your phone, and where it goes'], ['star', 'Source code', 'Open source (Apache-2.0) on GitHub']]} />
             <h3>Credits</h3>
-            <Links from={[['instagram', 'Made by Nitish', '@mrashwathama on Instagram'], ...(web ? [] : [['credits', 'Open projects', 'What Pilot builds on'] as ['credits', string, string]])]} />
+            <p className="jv-hint">
+              My Personal AI Assistant is built on OpenUltron by Nitish and contributors (Apache-2.0). Its humanoid, Pilot, brain plugins
+              and interface are their work; the holographic assistant, phone control, reminders and voice tuning are added here.
+            </p>
+            <Links from={[['instagram', 'Original author', '@mrashwathama (OpenUltron)'], ...(web ? [] : [['credits', 'Open projects', 'What Pilot and the humanoid build on'] as ['credits', string, string]])]} />
             <Reset onReset={p.onReset} />
           </>
         )}
@@ -488,4 +496,5 @@ const CSS = `
 .air-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:15px}
 .air-checks li.ok{color:#4be08a}
 .air-checks li.bad{color:var(--muted)}
+.air-facts{display:flex;flex-direction:column}
 `;

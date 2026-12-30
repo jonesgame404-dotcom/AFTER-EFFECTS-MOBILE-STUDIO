@@ -283,9 +283,11 @@ export async function warmGemma(link: PhoneLink): Promise<void> {
 }
 export const gemmaGet = (): Promise<void> => invoke('plugin:ultronbrain|gemmaget');
 export const gemmaDelete = (): Promise<void> => invoke('plugin:ultronbrain|gemmadelete');
-const REPO = 'https://github.com/codeWithNitish01/OpenUltron';
+// MY PERSONAL AI ASSISTANT: source and issues point at this fork; upstream OpenUltron stays credited.
+const REPO = 'https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO';
+const UPSTREAM = 'https://github.com/codeWithNitish01/OpenUltron';
 /** The pages the web app opens itself; the same addresses as PAGES in BrainPlugin.kt. */
-const WEB_PAGES = { star: REPO, problem: `${REPO}/issues/new`, privacy: `${REPO}#privacy`, instagram: 'https://www.instagram.com/mrashwathama' };
+const WEB_PAGES = { star: REPO, problem: `${REPO}/issues/new`, privacy: `${REPO}#privacy`, instagram: 'https://www.instagram.com/mrashwathama', credits: `${UPSTREAM}/blob/main/android/CREDITS.md` };
 export async function openKeyPage(page: Provider | 'star' | 'problem' | 'releases' | 'privacy' | 'credits' | 'instagram'): Promise<void> {
   if (!isTauri() && page in WEB_PAGES) window.open(WEB_PAGES[page as keyof typeof WEB_PAGES], '_blank', 'noopener');
   else await invoke('plugin:ultronbrain|open', { page });

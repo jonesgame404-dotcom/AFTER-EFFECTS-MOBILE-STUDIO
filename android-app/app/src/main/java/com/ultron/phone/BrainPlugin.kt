@@ -447,10 +447,12 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             "google" to "https://aistudio.google.com/apikey",
             "claude" to "https://platform.claude.com/settings/keys",
             "openai" to "https://platform.openai.com/api-keys",
-            "star" to "https://github.com/codeWithNitish01/OpenUltron",
-            "problem" to "https://github.com/codeWithNitish01/OpenUltron/issues/new",
-            "releases" to "https://github.com/codeWithNitish01/OpenUltron/releases",
-            "privacy" to "https://github.com/codeWithNitish01/OpenUltron#privacy",
+            // MY PERSONAL AI ASSISTANT is its own app forked from OpenUltron (Apache-2.0):
+            // source, issues and updates point at this fork; upstream links stay for credit.
+            "star" to "https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO",
+            "problem" to "https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/issues/new",
+            "releases" to "https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases",
+            "privacy" to "https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO#privacy",
             "credits" to "https://github.com/codeWithNitish01/OpenUltron/blob/main/android/CREDITS.md",
             "instagram" to "https://www.instagram.com/mrashwathama",
         )

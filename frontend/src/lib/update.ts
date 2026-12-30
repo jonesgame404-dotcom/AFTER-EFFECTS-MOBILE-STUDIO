@@ -1,6 +1,11 @@
 /**
  * New versions of the phone app, straight from this project's releases on GitHub.
  * UpdatePlugin.kt downloads the file, checks it, and opens Android's installer.
+ *
+ * MY PERSONAL AI ASSISTANT: the app is its own product (com.personalai.assistant), so it
+ * must NOT take upstream OpenUltron's APKs (different package, signed by someone else).
+ * Updates come from this fork's own releases; the artifact names carry the same
+ * "-arm64.apk"/"-x86_64.apk" suffix so pick() keeps working unchanged.
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
 
@@ -9,7 +14,9 @@ export type Release = { tag_name: string; body?: string | null; draft?: boolean;
 export type Update = { version: string; url: string; sha256: string; mb: number; news: string[] };
 type Phone = { version: string; abis: string[]; ready: string };
 
-const RELEASES = 'https://api.github.com/repos/codeWithNitish01/OpenUltron/releases?per_page=30';
+/** This fork's GitHub repo. Change this one line if the repo is renamed or moved. */
+export const APP_REPO = 'jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO';
+const RELEASES = `https://api.github.com/repos/${APP_REPO}/releases?per_page=30`;
 const CHIP: Record<string, string> = { 'arm64-v8a': 'arm64', x86_64: 'x86_64' };
 const HOUR = 3600_000;
 

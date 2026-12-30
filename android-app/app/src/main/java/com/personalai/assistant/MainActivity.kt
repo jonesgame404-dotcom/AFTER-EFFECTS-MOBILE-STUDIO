@@ -10,6 +10,8 @@ import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var bridge: PluginBridge
     private var mediaRequest: PermissionRequest? = null
     private var pendingCameraPermission: ((Boolean) -> Unit)? = null
+    private var fileCallback: ValueCallback<Array<android.net.Uri>>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,6 +147,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+
+            /** Gallery/file picker for the web app (e.g. "ask about a photo from your gallery"). */
+            override fun onShowFileChooser(
+                view: WebView,
+                callback: ValueCallback<Array<android.net.Uri>>,
+                params: FileChooserParams
+            ): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                return try {
+                    val intent = params.createIntent()
+                    intent.addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    startActivityForResult(intent, REQ_FILE)
+                    true
+                } catch (_: Exception) {
+                    fileCallback = null
+                    false
+                }
+            }
         }
 
         webView.loadUrl("https://$ASSET_DOMAIN/assets/www/index.html")
@@ -171,6 +193,19 @@ class MainActivity : ComponentActivity() {
         // memory, diagnostics and voice fine-tuning the original code did not have.
         val registry = com.personalai.assistant.plugins.ExtendedPlugins(this)
         for ((name, plugin) in registry.all()) bridge.register(name, plugin)
+    }
+
+    @Deprecated("Activity result API would replace this; kept for the file chooser")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode == REQ_FILE) {
+            val cb = fileCallback
+            fileCallback = null
+            cb?.onReceiveValue(
+                if (resultCode == RESULT_OK && data != null && data.data != null) arrayOf(data.data!!) else null
+            )
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -206,5 +241,6 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "MainActivity"
         private const val ASSET_DOMAIN = "appassets.androidplatform.net"
         private const val REQ_MEDIA = 7101
+        private const val REQ_FILE = 7102
     }
 }

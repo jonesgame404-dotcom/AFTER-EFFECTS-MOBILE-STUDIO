@@ -76,8 +76,11 @@ function snapshot(shots: [Side, HTMLVideoElement][]): string | null {
 export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c: Cam) => void; onExit: () => void; onAsk: (q: string) => void }) {
   const back = useRef<HTMLVideoElement>(null);
   const front = useRef<HTMLVideoElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   const [big, setBig] = useState<Side>('back');
   const [note, setNote] = useState('');
+  // A photo from the gallery: shown instead of the live camera until a question is asked.
+  const [pinned, setPinned] = useState<string | null>(null);
   const [shown, setShown] = useState(!document.hidden);
   const opened = useRef(0);
   const camRef = useRef(onCam);
@@ -152,6 +155,47 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
     };
   }, [cam]);
 
+  // The gallery photo wins over the camera for the next question.
+  useEffect(() => {
+    if (!pinned) return;
+    const live = visionFrame.grab;
+    let handed = false;
+    // One-shot: the next question gets this photo; after that the camera is live again.
+    visionFrame.grab = () => {
+      if (handed) return live();
+      handed = true;
+      return pinned;
+    };
+    return () => {
+      visionFrame.grab = live;
+    };
+  }, [pinned]);
+
+  /** Read the chosen picture, fit it to 1280 px on the long side, as a JPEG data URL. */
+  const onFile = (f: File | undefined) => {
+    if (!f) return;
+    setNote('');
+    const r = new FileReader();
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k);
+        c.height = Math.round(img.height * k);
+        const g = c.getContext('2d');
+        if (!g) return setNote('Couldn’t read that picture.');
+        g.drawImage(img, 0, 0, c.width, c.height);
+        setPinned(c.toDataURL('image/jpeg', 0.82));
+        setNote('Photo ready. Tap a question, or ask below.');
+      };
+      img.onerror = () => setNote('That file isn’t a picture.');
+      img.src = String(r.result);
+    };
+    r.onerror = () => setNote('Couldn’t open that file.');
+    r.readAsDataURL(f);
+  };
+
   const pick = (c: Cam) => {
     setNote('');
     setBig('back');
@@ -183,9 +227,19 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
         </div>
       </header>
       {note && <p className="pv-note" role="status">{note}</p>}
+      {pinned && (
+        <div className="pv-pinned">
+          <img src={pinned} alt="Chosen photo" />
+          <button className="ph-ico" onClick={() => (setPinned(null), setNote(''))} aria-label="Back to the camera"><X size={20} /></button>
+        </div>
+      )}
       <div className="pv-asks">
-        {ASKS.map(([label, q]) => <button key={label} onClick={() => onAsk(q)}>{label}</button>)}
+        {ASKS.map(([label, q]) => (
+          <button key={label} onClick={() => onAsk(q)}>{label}</button>
+        ))}
+        <button onClick={() => file.current?.click()}>{pinned ? 'Another photo' : 'Gallery'}</button>
       </div>
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.currentTarget.value = ''; }} />
     </div>
   );
 }
@@ -209,6 +263,9 @@ export const CAM_CSS = `
 .jv-thinking .pv-frame::after{content:"";position:absolute;inset:0 4px;border-top:2px solid var(--acc);background:linear-gradient(color-mix(in srgb,var(--acc) 32%,transparent),transparent 40%);animation:pv-scan 1.5s ease-in-out infinite alternate}
 @keyframes pv-scan{from{transform:translateY(0)}to{transform:translateY(96%)}}
 .pv-asks{position:absolute;left:0;right:0;bottom:calc(max(env(safe-area-inset-bottom),20px) + 88px);z-index:3;display:flex;gap:8px;overflow-x:auto;padding:0 14px;scrollbar-width:none}
-.pv-asks button{background:rgba(14,4,4,.72)}
+.pv-asks button{background:rgba(14,4,4,.72);flex:none;white-space:nowrap}
+.pv-pinned{position:absolute;inset:0;z-index:1;display:grid;place-items:center;background:#000}
+.pv-pinned img{max-width:100%;max-height:100%;object-fit:contain}
+.pv-pinned .ph-ico{position:absolute;top:max(env(safe-area-inset-top),36px);right:14px;z-index:4;background:rgba(14,4,4,.66)}
 @media (prefers-reduced-motion:reduce){.pv *,.pv *::after{animation:none!important;transition:none!important}}
 `;

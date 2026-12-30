@@ -156,8 +156,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
 
       <header className="ph-top">
         <div className="ph-id">
-          <b>ULTRON</b>
-          <span className={p.linked ? 'on' : ''}>{p.linked ? 'Linked to your PC' : native ? 'Standalone' : 'Not linked'}</span>
+          <b>ARIA</b>
+          <span className={p.linked ? 'on' : ''}>{p.linked ? 'Linked to your PC' : native ? 'My Personal AI Assistant' : 'Not linked'}</span>
         </div>
         {native && (
           <button className="ph-ico" onClick={p.onLook} aria-label={p.look === 'orb' ? 'Show the hologram' : 'Show the orb'}>

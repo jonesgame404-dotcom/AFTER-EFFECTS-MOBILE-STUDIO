@@ -31,7 +31,7 @@ beforeEach(() => {
 it('lists every topic with its value now, About and help last', () => {
   const menu = html('menu');
   const names = [...menu.matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
-  expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Phone control', 'Reminders &amp; routines', 'Support Ultron', 'Privacy &amp; permissions', 'About and help']);
+  expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Phone control', 'Reminders &amp; routines', 'Memory &amp; history', 'Support Ultron', 'Privacy &amp; permissions', 'About and help']);
   for (const now of ['Add a free key', 'Female, English (India)', 'Short replies, calls you sir', 'Neural orb, Ultron red', 'Version 1.0.6']) expect(menu, now).toContain(now);
 });
 
@@ -57,8 +57,9 @@ it('keeps every setting reachable', () => {
     ['reminders', ['Reminders that ring with the app closed']],
     ['privacy', ['What the assistant can use', 'What stays on this phone', 'No hidden monitoring']],
     ['diag', ['App version', 'Health check']],
+    ['memory', ['Things you asked me to remember', 'Personal profile (encrypted)', 'Chat history on this phone']],
     ['support', ['Supporter key', 'Support Ultron']],
-    ['about', ['Check for updates', 'What’s new', 'What you can say', 'Report a problem', 'Privacy', 'Source code', 'Credits', '@mrashwathama on Instagram', 'Open projects', 'Reset settings']],
+    ['about', ['Check for updates', 'What’s new', 'What you can say', 'Report a problem', 'Privacy', 'Source code', 'Credits', '@mrashwathama (OpenUltron)', 'Open projects', 'Reset settings']],
     ['notes', NOTES.map((n) => `Version ${n.version}`)],
   ];
   for (const [page, texts, more] of on) for (const t of texts) expect(html(page, more), page).toContain(t);
