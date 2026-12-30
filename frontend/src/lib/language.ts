@@ -9,12 +9,27 @@ export function isHindi(text: string): boolean {
   return deva > 0 && deva >= words.length / 3;
 }
 
+/** Is this sentence Kannada? (Kannada script U+0C80–U+0CFF.) */
+export function isKannada(text: string): boolean {
+  const words = text.match(/[\p{L}\p{M}]+/gu) ?? [];
+  const kan = words.filter((w) => /[\u0c80-\u0cff]/.test(w)).length;
+  return kan > 0 && kan >= words.length / 3;
+}
+
+/** The language a reply is read aloud in: Kannada/Hindi need their own voice or they get mangled. */
+export function spokenLang(text: string, chosen: string): string {
+  if (isKannada(text)) return 'kn-IN';
+  if (isHindi(text)) return 'hi-IN';
+  return chosen;
+}
+
 /** The rule for which language to answer in. brief: for Gemma on the phone, which reads its rules slowly. */
 export function replyLanguage(lang: string, brief = false): string {
   if (lang === 'pt-BR') return 'Always reply in Brazilian Portuguese, whatever language the request is in. Address the user as "senhor".';
   if (lang === 'es-ES') return 'Always reply in Spanish, whatever language the request is in. Say titles like "sir" in Spanish too.';
   if (lang === 'it-IT') return 'Always reply in Italian, whatever language the request is in. Say titles like "sir" in Italian too.';
   if (lang === 'hi-IN') return 'Reply in simple spoken Hindi written in Devanagari script (keep English tech words in Latin letters).';
+  if (lang === 'kn-IN') return 'Reply in simple spoken Kannada written in Kannada script (keep English tech words in Latin letters).';
   if (brief) return 'Reply in English, or in Devanagari if the user speaks Hindi.';
   // Hindi in Latin letters ("haan sir") goes to the English voice and comes out mangled.
   return (
@@ -28,9 +43,10 @@ export function replyIn(said: string, lang: string): string {
   if (!/^en/.test(lang)) return ''; // the others are chosen in Settings
   const words = said.match(/[\p{L}\p{M}]+/gu) ?? [];
   if (!words.length) return '';
+  if (isKannada(said)) return ' The user just spoke Kannada: answer this in simple Kannada, in Kannada script.';
   const hinglish = said.match(HINGLISH)?.length ?? 0;
   if (isHindi(said) || (hinglish >= 2 && hinglish >= words.length / 4) || (hinglish === 1 && words.length <= 3))
     return ' The user just spoke Hindi: answer this in simple Hindi, in Devanagari script.';
-  if (words.some((w) => /[^\p{Script=Latin}\p{M}\u0900-\u097f]/u.test(w))) return ' Answer in the language of the user’s last message.';
+  if (words.some((w) => /[^\p{Script=Latin}\p{M}\u0900-\u097f\u0c80-\u0cff]/u.test(w))) return ' Answer in the language of the user’s last message.';
   return ' The user just spoke English: answer this in English only, whatever language was used earlier.';
 }

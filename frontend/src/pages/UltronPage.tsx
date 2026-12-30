@@ -7,7 +7,7 @@ import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, i
 import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats, renameChat, saveTurn, setLines, switchChat, type ChatLine, type Chats } from '../lib/chats';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { awake, giveUp, playOut } from '../lib/awake';
-import { isHindi, replyIn, replyLanguage } from '../lib/language';
+import { replyIn, replyLanguage, spokenLang } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
@@ -84,11 +84,14 @@ const isMaleVoice = (id: string) => id[1] === 'm';
 export type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES' | 'it-IT';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'kn-IN' | 'pt-BR' | 'es-ES' | 'it-IT';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
-  kokoroVoice: string;
-  rate: number;
+  kokoroVoice: string; // the second letter says male or female (bf_ = female, bm_ = male)
+  rate: number; // speaking speed
+  pitch: number; // voice pitch multiplier: 1 = normal, lower is deeper
+  volume: number; // spoken volume 0.2 .. 1
+  phoneVoice: string; // Android: the exact voice name remembered from Settings ('': pick one for the language)
   model: 'ultron-free' | 'qwen3.5:2b';
   replyStyle: 'short' | 'detailed';
   callMe: string;
@@ -108,8 +111,11 @@ const DEFAULTS: Settings = {
   lang: 'en-IN',
   engine: 'ultron',
   browserVoice: '',
-  kokoroVoice: 'bm_george',
+  kokoroVoice: 'bf_emma', // a natural female voice by default
   rate: 1.05,
+  pitch: 1,
+  volume: 1,
+  phoneVoice: '',
   model: 'ultron-free',
   replyStyle: 'short',
   callMe: 'sir',
@@ -169,6 +175,9 @@ function loadSettings(): Settings {
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
+    // Phone, once (MY PERSONAL AI ASSISTANT): earlier builds opened with the male voice; the
+    // assistant now speaks with a natural female voice until the user picks another.
+    if (onNativePhone() && saved.ultron !== 3) Object.assign(saved, { ultron: 3, kokoroVoice: 'bf_emma' });
     if (!HAS_BROWSER_VOICE && !onNativePhone() && saved.engine === 'browser') saved.engine = 'ultron'; // it would be silent
     return { ...DEFAULTS, ...saved };
   } catch {
@@ -1022,16 +1031,24 @@ export function UltronPage() {
       new Promise<void>((resolve) => {
         if (runId !== runIdRef.current) return resolve();
         const s = settingsRef.current;
-        // Hindi needs a Hindi voice: an English one mangles it
-        const hindi = isHindi(text);
-        // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onNativePhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang, isMaleVoice(s.kokoroVoice), s.rate).catch(() => undefined).then(resolve);
+        // Hindi or Kannada in the reply needs that language's voice: an English one mangles it.
+        const speakLang = spokenLang(text, s.lang);
+        // Android's WebView has no speechSynthesis: the phone's own single TTS engine instead.
+        // The remembered voice, pitch and volume are honoured; a chosen phone voice wins over the gender default.
+        if (onNativePhone())
+          return void speakNative(text, speakLang, isMaleVoice(s.kokoroVoice), s.rate, {
+            voice: s.phoneVoice || undefined,
+            pitch: s.pitch,
+            volume: s.volume,
+          }).catch(() => undefined).then(resolve);
         if (!HAS_BROWSER_VOICE) return resolve(); // the reply is still on screen
         const u = new SpeechSynthesisUtterance(text);
-        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
+        const v = speakLang !== s.lang ? speechSynthesis.getVoices().find((x) => x.lang === speakLang) : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
-        if (hindi) u.lang = 'hi-IN';
+        if (speakLang !== s.lang) u.lang = speakLang;
         u.rate = s.rate;
+        u.pitch = s.pitch;
+        u.volume = s.volume;
         u.onend = u.onerror = () => resolve();
         if (onWebPhone()) {
           // An iPhone can refuse to speak outside a tap without saying so: move on, the text is on screen.

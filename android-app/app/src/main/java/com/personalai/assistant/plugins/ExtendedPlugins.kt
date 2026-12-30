@@ -16,7 +16,6 @@ class ExtendedPlugins(private val activity: Activity) {
         "airmedia" to MediaPlugin(activity),
         "airfiles" to FilesPlugin(activity),
         "airmemory" to MemoryPlugin(activity),
-        "airvoice" to VoiceTuningPlugin(activity),
         "airdiag" to DiagnosticsPlugin(activity),
     )
 }

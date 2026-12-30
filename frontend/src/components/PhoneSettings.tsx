@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
-import { onWebPhone, type PhoneLink } from '../lib/phone';
+import { onNativePhone, onWebPhone, type PhoneLink } from '../lib/phone';
+import { PhoneVoicePicker } from './PhoneVoicePicker';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import type { Settings } from '../pages/UltronPage';
@@ -37,6 +38,7 @@ const LANGS: Record<Settings['lang'], string> = {
   'en-GB': 'English (UK)',
   'en-US': 'English (US)',
   'hi-IN': 'Hindi',
+  'kn-IN': 'Kannada (ಕನ್ನಡ)',
   'pt-BR': 'Português (Brasil)',
   'es-ES': 'Español',
   'it-IT': 'Italiano',
@@ -198,6 +200,15 @@ export function PhoneSettings(p: Props) {
               <span>Speaking speed <output>{s.rate.toFixed(2)}×</output></span>
               <input type="range" min="0.7" max="1.5" step="0.05" value={s.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
             </label>
+            <label>
+              <span>Voice pitch <output>{s.pitch < 1 ? 'lower' : s.pitch > 1 ? 'higher' : 'normal'}</output></span>
+              <input type="range" min="0.6" max="1.4" step="0.05" value={s.pitch} onChange={(e) => update({ pitch: Number(e.target.value) })} />
+            </label>
+            <label>
+              <span>Voice volume <output>{Math.round(s.volume * 100)}%</output></span>
+              <input type="range" min="0.2" max="1" step="0.05" value={s.volume} onChange={(e) => update({ volume: Number(e.target.value) })} />
+            </label>
+            {onNativePhone() && <PhoneVoicePicker lang={s.lang} value={s.phoneVoice} onChange={(v) => update({ phoneVoice: v })} />}
             <Card>
               <Switch name="Say “Ultron” to start" now="Follow-ups within 30 seconds don’t need it" on={s.wakeWord} onFlip={(on) => update({ wakeWord: on })} />
             </Card>

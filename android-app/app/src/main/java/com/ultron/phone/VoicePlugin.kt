@@ -43,6 +43,16 @@ class SpeakArgs {
     var lang: String = "en-US"
     var male: Boolean = true
     var rate: Float = 1f
+    // Optional fine-tuning (MY PERSONAL AI ASSISTANT): remembered voice name, pitch and volume.
+    // Omitted by old callers, so the original behaviour is unchanged.
+    var pitch: Float = Float.NaN
+    var volume: Float = Float.NaN
+    var voice: String = ""
+}
+
+@InvokeArg
+class VoiceListArgs {
+    var lang: String = "en"
 }
 
 @InvokeArg
@@ -185,11 +195,13 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** The voice you chose in Settings. Where the phone has none, its usual one, lowered or raised. */
-    private fun choose(t: TextToSpeech, want: Locale, male: Boolean) {
+    private fun choose(t: TextToSpeech, want: Locale, male: Boolean, wish: String = "") {
         // Without that language Android silently keeps the last one: English read by a Hindi voice.
         val locale = if (t.setLanguage(want) >= TextToSpeech.LANG_AVAILABLE) want else Locale.US.also { t.language = it }
+        // A voice the user picked by name is tried first (remembered across launches).
+        val named = if (wish.isNotBlank()) runCatching { t.voices.orEmpty().firstOrNull { it.name == wish } }.getOrNull() else null
         val key = "$locale $male"
-        val voice = chosen[key] ?: find(t, locale, male)?.also { if (!it.isNetworkConnectionRequired) chosen[key] = it }
+        val voice = named ?: chosen[key] ?: find(t, locale, male)?.also { if (!it.isNetworkConnectionRequired) chosen[key] = it }
         using = voice?.takeIf { t.setVoice(it) == TextToSpeech.SUCCESS }
         val sex = if (using != null) male else runCatching { t.voice?.name }.getOrNull()?.let { VoiceRules.isMale(it) }
         t.setPitch(if (sex == male) 1f else if (male) 0.75f else 1.2f)
@@ -209,10 +221,18 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private fun say(id: String, args: SpeakArgs) {
         val t = tts ?: return
         synchronized(speaking) {
-            choose(t, Locale.forLanguageTag(args.lang), args.male)
+            choose(t, Locale.forLanguageTag(args.lang), args.male, args.voice)
             t.setSpeechRate(args.rate.coerceIn(0.5f, 2f))
+            // Fine-tuning only when asked: pitch above the gender default moves it from there.
+            if (!args.pitch.isNaN()) {
+                val base = if (using != null) 1f else if (args.male) 0.75f else 1.2f
+                t.setPitch((base * args.pitch.coerceIn(0.5f, 2f)).coerceIn(0.5f, 2f))
+            }
+            val params = if (args.volume.isNaN()) null else android.os.Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, args.volume.coerceIn(0f, 1f))
+            }
             sentences[id] = args to using
-            if (t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) failed(id)
+            if (t.speak(args.text, TextToSpeech.QUEUE_ADD, params, id) != TextToSpeech.SUCCESS) failed(id)
         }
     }
 
@@ -258,6 +278,40 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         speaking.values.forEach { it.resolve() }
         speaking.clear()
         invoke.resolve()
+    }
+
+    /**
+     * Installed voices for a language (MY PERSONAL AI ASSISTANT): lets Settings offer the phone's
+     * real voices, mark the offline ones, and remember the one the user picked. Uses the same
+     * single TextToSpeech instance as speak — never a second engine.
+     */
+    @Command
+    fun voices(invoke: Invoke) {
+        val args = invoke.parseArgs(VoiceListArgs::class.java)
+        val t = tts
+        if (t == null || !ttsReady) {
+            invoke.reject("Text-to-speech is not ready")
+            return
+        }
+        val want = args.lang.lowercase().substringBefore('-')
+        val arr = app.tauri.plugin.JSArray()
+        runCatching { t.voices.orEmpty() }.getOrDefault(emptySet()).filterNotNull()
+            .filter { it.locale.language.lowercase() == want }
+            .sortedBy { it.name }
+            .forEach { v ->
+                arr.put(JSObject().apply {
+                    put("name", v.name)
+                    put("lang", v.locale.toLanguageTag())
+                    put("display", v.locale.displayLanguage + " · " + v.name)
+                    put("offline", !v.isNetworkConnectionRequired)
+                    put("quality", v.quality)
+                    put("male", VoiceRules.isMale(v.name))
+                })
+            }
+        invoke.resolve(JSObject().apply {
+            put("voices", arr)
+            put("engine", runCatching { t.defaultEngine }.getOrDefault(""))
+        })
     }
 
     @Command
