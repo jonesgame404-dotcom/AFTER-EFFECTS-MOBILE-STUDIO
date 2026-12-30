@@ -768,10 +768,10 @@ export function UltronPage() {
     let alive = true;
     let fails = 0;
     const loop = () => {
-      if (!alive) return;
+      if (!alive || phaseRef.current !== 'speaking') return;
       listenOnce(settingsRef.current.lang)
         .then((said) => {
-          if (!alive) return;
+          if (!alive || phaseRef.current !== 'speaking') return;
           fails = 0;
           if (!said) return loop();
           const text = said.trim();
@@ -788,7 +788,7 @@ export function UltronPage() {
         .catch(() => {
           // Some phones' recognizer fights the voice engine while it speaks: give up quietly
           // after a few tries rather than cut the reply short. Tapping the core still stops it.
-          if (alive && ++fails < 3) setTimeout(loop, 600);
+          if (alive && phaseRef.current === 'speaking' && ++fails < 3) setTimeout(loop, 600);
         });
     };
     const t = setTimeout(loop, 500);
