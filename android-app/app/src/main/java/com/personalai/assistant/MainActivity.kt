@@ -1,0 +1,210 @@
+package com.personalai.assistant
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Bundle
+import android.util.Log
+import android.view.View
+import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
+import com.personalai.assistant.bridge.PluginBridge
+import com.personalai.assistant.reminders.ReminderStore
+import com.ultron.phone.BrainPlugin
+import com.ultron.phone.CommandPlugin
+import com.ultron.phone.NoticePlugin
+import com.ultron.phone.PilotPlugin
+import com.ultron.phone.UpdatePlugin
+import com.ultron.phone.VoicePlugin
+import java.io.File
+
+/**
+ * The app's only screen: a full-screen WebView showing the real OpenUltron HUD (built into
+ * assets/www), wired to the original OpenUltron Android plugins through the Tauri-compatible
+ * bridge. The holographic assistant, screens, voice and Pilot all live in that same web app.
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var webView: WebView
+    private lateinit var bridge: PluginBridge
+    private var mediaRequest: PermissionRequest? = null
+    private var pendingCameraPermission: ((Boolean) -> Unit)? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        super.onCreate(savedInstanceState)
+
+        webView = WebView(this)
+        webView.setBackgroundColor(Color.parseColor("#05070f"))
+        setContentView(webView)
+
+        val settings: WebSettings = webView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.setSupportZoom(false)
+        settings.builtInZoomControls = false
+        settings.displayZoomControls = false
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.userAgentString = settings.userAgentString + " PersonalAiAssistant/${BuildConfig.VERSION_NAME}"
+        // The page is loaded from https://appassets.androidplatform.net (a secure origin), so the
+        // microphone and camera (getUserMedia) work exactly as in a browser.
+        settings.mediaPlaybackRequiresUserGesture = false
+
+        bridge = PluginBridge(this)
+        // The original OpenUltron plugins, registered under their Tauri names.
+        bridge.declarePermission("microphone", arrayOf(Manifest.permission.RECORD_AUDIO))
+        bridge.register("ultronvoice", VoicePlugin(this))
+        bridge.register("ultronbrain", BrainPlugin(this))
+        bridge.register("ultroncommand", CommandPlugin(this))
+        bridge.register("ultronpilot", PilotPlugin(this))
+        bridge.register("ultronnotice", NoticePlugin(this))
+        bridge.register("ultronupdate", UpdatePlugin(this))
+        // Extra native helpers for the new screens (reminders, phone control, diagnostics).
+        registerExtendedPlugins()
+
+        webView.addJavascriptInterface(bridge, "AndroidBridge")
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .setDomain(ASSET_DOMAIN)
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                return assetLoader.shouldInterceptRequest(request.url)
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                // Everything in the app is local (appassets) or an AI API/HTTPS fetch done in JS.
+                // A real navigation away (a link the user tapped) opens in the browser.
+                val url = request.url
+                if (url.host == ASSET_DOMAIN) return false
+                return try {
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url))
+                    true
+                } catch (_: Exception) {
+                    true
+                }
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                Log.i(TAG, "page finished: $url")
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                Log.d(TAG, "JS ${msg.message()} (${msg.lineNumber()})")
+                return true
+            }
+
+            // Camera/microphone for getUserMedia (camera vision, speech fallback).
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    val wantsVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                    val need = ArrayList<String>()
+                    if (wantsAudio && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                        need.add(Manifest.permission.RECORD_AUDIO)
+                    if (wantsVideo && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                        need.add(Manifest.permission.CAMERA)
+                    if (need.isEmpty()) {
+                        request.grant(request.resources)
+                    } else {
+                        mediaRequest = request
+                        pendingCameraPermission = { ok ->
+                            if (ok) request.grant(request.resources) else request.deny()
+                            mediaRequest = null
+                            pendingCameraPermission = null
+                        }
+                        ActivityCompat.requestPermissions(this@MainActivity, need.toTypedArray(), REQ_MEDIA)
+                    }
+                }
+            }
+        }
+
+        webView.loadUrl("https://$ASSET_DOMAIN/assets/www/index.html")
+
+        // Lift the page above the keyboard, edge to edge.
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
+            view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+            insets
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (bridge.onBackPressed()) return
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                    return
+                }
+                moveTaskToBack(true)
+            }
+        })
+    }
+
+    private fun registerExtendedPlugins() {
+        // These are compiled in android-app and provide the extra phone control, reminders,
+        // memory, diagnostics and voice fine-tuning the original code did not have.
+        val registry = com.personalai.assistant.plugins.ExtendedPlugins(this)
+        for ((name, plugin) in registry.all()) bridge.register(name, plugin)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MEDIA) {
+            val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            pendingCameraPermission?.invoke(ok)
+            return
+        }
+        bridge.onRequestPermissionsResult(requestCode, grantResults)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        try {
+            bridge.destroyAll()
+        } catch (_: Throwable) {
+        }
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "MainActivity"
+        private const val ASSET_DOMAIN = "appassets.androidplatform.net"
+        private const val REQ_MEDIA = 7101
+    }
+}

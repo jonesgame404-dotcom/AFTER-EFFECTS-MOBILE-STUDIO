@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>ARIA · Holographic Assistant</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05070f; overflow: hidden; }
+  #c { width: 100%; height: 100%; display: block; }
+  #stage { position: fixed; inset: 0; opacity: 0; transition: opacity .5s ease; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+<script>
+/*
+ * ARIA — holographic female assistant avatar.
+ *
+ * A genuine 3D holographic bust: procedurally sculpted head, neck and shoulders rendered
+ * with additive cyan/violet "hologram" shaders (scanlines, Fresnel rim, flicker), plus
+ * animated eyes with blinking/gaze, eyebrows for expression, and a lip-synced mouth that
+ * follows speech amplitude. Reacts to {state: idle|listening|thinking|speaking} messages
+ * posted by the host window, and accepts {speak:{level,timestamp}} for lip energy.
+ *
+ * Also exposed as window.Holo.setState(s) for consoles and tests.
+ * Pure procedural geometry — no external assets, no network, works offline in the WebView.
+ */
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('c');
+  var stage = document.getElementById('stage');
+  var gl = canvas.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+
+  function fail(reason) {
+    // No WebGL: fall back to a painted 2D hologram silhouette so the assistant still looks alive.
+    stage.style.opacity = 1;
+    try { parent.postMessage({ ready: false, fallback: reason }, '*'); } catch (e) {}
+    var g = canvas.getContext('2d');
+    if (g) draw2DFallback(g);
+  }
+  if (!gl) { fail('no-webgl'); return; }
+
+  // ---------------------------------------------------------------------------------------------
+  // Minimal mat4 math
+  var M4 = {
+    ident: function () { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); },
+    mul: function (a, b) {
+      var o = new Float32Array(16);
+      for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) {
+        var s = 0;
+        for (var k = 0; k < 4; k++) s += a[k*4 + j] * b[i*4 + k];
+        o[i*4 + j] = s;
+      }
+      return o;
+    },
+    perspective: function (fovy, aspect, near, far) {
+      var f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+      return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+    },
+    translate: function (x, y, z) { var m = M4.ident(); m[12]=x; m[13]=y; m[14]=z; return m; },
+    scale: function (x, y, z) { var m = M4.ident(); m[0]=x; m[5]=y; m[10]=z; return m; },
+    rotateY: function (a) { var c=Math.cos(a), s=Math.sin(a), m=M4.ident(); m[0]=c; m[2]=-s; m[8]=s; m[10]=c; return m; },
+    rotateX: function (a) { var c=Math.cos(a), s=Math.sin(a), m=M4.ident(); m[5]=c; m[6]=s; m[9]=-s; m[10]=c; return m; },
+    rotateZ: function (a) { var c=Math.cos(a), s=Math.sin(a), m=M4.ident(); m[0]=c; m[1]=s; m[4]=-s; m[5]=c; return m; },
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // Shaders
+  var VS = [
+    'attribute vec3 aPos;',
+    'attribute vec3 aNrm;',
+    'uniform mat4 uProj, uView, uModel;',
+    'varying vec3 vN, vP;',
+    'void main() {',
+    '  vec4 wp = uModel * vec4(aPos, 1.0);',
+    '  vP = wp.xyz;',
+    '  vN = mat3(uModel) * aNrm;',
+    '  gl_Position = uProj * uView * wp;',
+    '}'
+  ].join('\n');
+
+  // Hologram surface: Fresnel rim + horizontal scanlines + flicker + cyan/violet gradient.
+  var FS_HOLO = [
+    'precision highp float;',
+    'varying vec3 vN, vP;',
+    'uniform vec3 uCam;',
+    'uniform float uTime, uPulse, uGlow, uAlpha;',
+    'uniform vec3 uColA, uColB;',
+    'void main() {',
+    '  vec3 V = normalize(uCam - vP);',
+    '  float f = pow(1.0 - max(dot(normalize(vN), V), 0.0), 2.2);',
+    '  float scan = 0.72 + 0.28 * sin((vP.y * 46.0) - uTime * 5.0);',
+    '  float flick = 0.94 + 0.06 * sin(uTime * 31.0) * sin(uTime * 7.3);',
+    '  float h = clamp(vP.y * 0.45 + 0.5, 0.0, 1.0);',
+    '  vec3 col = mix(uColA, uColB, h);',
+    '  float rim = f * (0.85 + 0.5 * uPulse);',
+    '  float a = (0.10 + rim + 0.08 * uPulse) * scan * flick;',
+    '  gl_FragColor = vec4(col * (0.55 + rim * 1.75 + uPulse * 0.4) * uGlow, clamp(a * uAlpha, 0.0, 1.0));',
+    '}'
+  ].join('\n');
+
+  // Solid emissive (eyes, iris, lip highlight, node cores)
+  var FS_GLOW = [
+    'precision highp float;',
+    'varying vec3 vN, vP;',
+    'uniform vec3 uCol;',
+    'uniform float uI;',
+    'void main() { gl_FragColor = vec4(uCol * uI, 0.92); }'
+  ].join('\n');
+
+  // Additive particle/energy shader for orb aura
+  var FS_AURA = [
+    'precision highp float;',
+    'varying vec3 vN, vP;',
+    'uniform float uTime;',
+    'uniform vec3 uCol;',
+    'void main() {',
+    '  float a = 0.06 + 0.04 * sin(uTime * 2.0 + vP.y * 12.0);',
+    '  gl_FragColor = vec4(uCol, a);',
+    '}'
+  ].join('\n');
+
+  function compile(vs, fs) {
+    function sh(type, src) {
+      var s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+      return s;
+    }
+    var p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
+    return p;
+  }
+
+  var progHolo, progGlow, progAura;
+  try {
+    progHolo = compile(VS, FS_HOLO);
+    progGlow = compile(VS, FS_GLOW);
+    progAura = compile(VS, FS_AURA);
+  } catch (e) { fail('shader'); return; }
+
+  // ---------------------------------------------------------------------------------------------
+  // Geometry builders (lathe + primitives) with smooth normals.
+  function mesh(pos, idx) {
+    var n = pos.length / 3;
+    var nrm = new Float32Array(n * 3);
+    // accumulate face normals
+    for (var t = 0; t < idx.length; t += 3) {
+      var a = idx[t]*3, b = idx[t+1]*3, c = idx[t+2]*3;
+      var ux = pos[b]-pos[a], uy = pos[b+1]-pos[a+1], uz = pos[b+2]-pos[a+2];
+      var vx = pos[c]-pos[a], vy = pos[c+1]-pos[a+1], vz = pos[c+2]-pos[a+2];
+      var nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
+      for (var k = 0; k < 3; k++) {
+        var ii = idx[t+k]*3;
+        nrm[ii]+=nx; nrm[ii+1]+=ny; nrm[ii+2]+=nz;
+      }
+    }
+    for (var i = 0; i < n; i++) {
+      var l = Math.hypot(nrm[i*3], nrm[i*3+1], nrm[i*3+2]) || 1;
+      nrm[i*3]/=l; nrm[i*3+1]/=l; nrm[i*3+2]/=l;
+    }
+    var vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+    var nbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nbo);
+    gl.bufferData(gl.ARRAY_BUFFER, nrm, gl.STATIC_DRAW);
+    var ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    return { vbo: vbo, nbo: nbo, ibo: ibo, count: idx.length };
+  }
+
+  /** Lathe a profile [[radius, y], ...] around Y. */
+  function lathe(profile, segs, sx, sz) {
+    var pos = [], idx = [];
+    sx = sx || 1; sz = sz || 1;
+    for (var i = 0; i < profile.length; i++) {
+      var r = profile[i][0], y = profile[i][1];
+      for (var s = 0; s <= segs; s++) {
+        var a = (s / segs) * Math.PI * 2;
+        pos.push(Math.sin(a) * r * sx, y, Math.cos(a) * r * sz);
+      }
+    }
+    var row = segs + 1;
+    for (var i2 = 0; i2 < profile.length - 1; i2++) {
+      for (var s2 = 0; s2 < segs; s2++) {
+        var a0 = i2*row + s2, b0 = a0 + 1, c0 = a0 + row, d0 = c0 + 1;
+        idx.push(a0, c0, b0, b0, c0, d0);
+      }
+    }
+    return mesh(pos, idx);
+  }
+
+  /** UV sphere with optional scaling. */
+  function sphere(rings, segs, rx, ry, rz) {
+    var pos = [], idx = [];
+    rx = rx || 1; ry = ry || 1; rz = rz || 1;
+    for (var i = 0; i <= rings; i++) {
+      var phi = (i / rings) * Math.PI;
+      for (var j = 0; j <= segs; j++) {
+        var th = (j / segs) * Math.PI * 2;
+        pos.push(Math.sin(phi)*Math.cos(th)*rx, Math.cos(phi)*ry, Math.sin(phi)*Math.sin(th)*rz);
+      }
+    }
+    var row = segs + 1;
+    for (var i2 = 0; i2 < rings; i2++) for (var j2 = 0; j2 < segs; j2++) {
+      var a = i2*row + j2, b = a + 1, c = a + row, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    return mesh(pos, idx);
+  }
+
+  /** Torus (for halo ring, collar). */
+  function torus(R, r, segs, sides) {
+    var pos = [], idx = [];
+    for (var i = 0; i <= segs; i++) {
+      var u = (i / segs) * Math.PI * 2;
+      for (var j = 0; j <= sides; j++) {
+        var v = (j / sides) * Math.PI * 2;
+        var cx = Math.cos(u) * (R + Math.cos(v) * r);
+        var cz = Math.sin(u) * (R + Math.cos(v) * r);
+        pos.push(cx, Math.sin(v) * r, cz);
+      }
+    }
+    var row = sides + 1;
+    for (var i2 = 0; i2 < segs; i2++) for (var j2 = 0; j2 < sides; j2++) {
+      var a = i2*row + j2, b = a + 1, c = a + row, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    return mesh(pos, idx);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Sculpt ARIA's bust. Proportions tuned for a stylised female silhouette:
+  // slender neck, defined jaw, fuller lips, high cheekbones, flowing hair crest.
+  var HEAD = sphere(28, 36, 0.92, 1.06, 0.92);            // cranium (will be squashed in model matrix)
+  var JAW  = sphere(16, 24, 0.66, 0.62, 0.66);            // tapered lower face
+  var NECK = lathe([[0.30, -1.55], [0.27, -1.25], [0.26, -0.95], [0.30, -0.7]], 24);
+  var BUST = lathe([
+    [0.0, -2.35], [0.95, -2.3], [1.28, -2.05], [1.36, -1.7],
+    [1.18, -1.35], [0.86, -1.08], [0.56, -0.92], [0.38, -0.84], [0.30, -0.8]
+  ], 36, 1.0, 0.62);
+  var HAIR = lathe([
+    [0.0, 1.42], [0.34, 1.34], [0.62, 1.14], [0.80, 0.86], [0.88, 0.5],
+    [0.86, 0.12], [0.78, -0.2], [0.62, -0.52], [0.42, -0.72], [0.0, -0.78]
+  ], 30, 1.0, 0.78);
+  var HAIR_BACK = lathe([
+    [0.0, 1.0], [0.55, 0.86], [0.82, 0.5], [0.9, 0.0], [0.82, -0.6], [0.6, -1.1], [0.3, -1.35], [0.0, -1.45]
+  ], 24, 1.0, 0.55);
+  var COLLAR = torus(0.54, 0.075, 28, 10);
+  var HALO   = torus(1.22, 0.022, 48, 6);
+  var HALO2  = torus(1.42, 0.012, 48, 6);
+
+  // Eyes
+  var EYE_WHITE_L = sphere(10, 14, 0.155, 0.095, 0.06);
+  var EYE_WHITE_R = sphere(10, 14, 0.155, 0.095, 0.06);
+  var IRIS_L = sphere(8, 12, 0.070, 0.070, 0.030);
+  var IRIS_R = sphere(8, 12, 0.070, 0.070, 0.030);
+  var BROW_L = sphere(6, 8, 0.18, 0.028, 0.04);
+  var BROW_R = sphere(6, 8, 0.18, 0.028, 0.04);
+  // Mouth: upper + lower lip; lower animates with speech level.
+  var LIP_UP   = sphere(10, 16, 0.235, 0.045, 0.05);
+  var LIP_LO   = sphere(10, 16, 0.205, 0.06, 0.055);
+  var MOUTH_IN = sphere(8, 12, 0.16, 0.05, 0.03);
+  // Nose bridge tiny
+  var NOSE = sphere(6, 8, 0.045, 0.11, 0.05);
+  var EAR_L = sphere(8, 10, 0.07, 0.14, 0.085);
+  var EAR_R = sphere(8, 10, 0.07, 0.14, 0.085);
+
+  // Energy orb nodes floating around the bust (holographic data motes).
+  var NODES = [];
+  for (var ni = 0; ni < 26; ni++) {
+    (function (i) {
+      var ang = (i / 26) * Math.PI * 2 * 1.618;
+      var rad = 1.55 + (i % 5) * 0.14;
+      NODES.push({
+        mesh: sphere(4, 6, 0.018 + (i % 3) * 0.008, 0.018 + (i % 3) * 0.008, 0.018 + (i % 3) * 0.008),
+        x: Math.cos(ang) * rad, y: -0.55 + Math.sin(i * 1.7) * 1.35, z: Math.sin(ang) * rad,
+        phase: i * 0.7, speed: 0.15 + (i % 4) * 0.05
+      });
+    })(ni);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // State + animation parameters
+  var ST = {
+    state: 'idle',           // idle | listening | thinking | speaking
+    energy: 0,               // smoothed speech amplitude 0..1
+    pulse: 0,                // thinking/listening pulse 0..1
+    blink: 0,                // 1 = open, dips during blink
+    nextBlink: 1.5,
+    gazeX: 0, gazeY: 0, gazeTX: 0, gazeTY: 0,
+    nextGaze: 1.2,
+    brow: 0, browT: 0,       // eyebrow raise (-1..1)
+    smile: 0, smileT: 0,
+    mouth: 0,                // lip opening 0..1
+    tilt: 0, tiltT: 0,
+    turn: 0, turnT: 0,
+    nod: 0,
+    t: 0
+  };
+  var ENERGY = 0;            // instantaneous speech amplitude from host (0..1)
+  var lastSpeechAt = 0;
+
+  var STATE_STYLE = {
+    idle:      { pulse: 0.18, glow: 1.0,  colA: [0.10, 0.62, 1.0],  colB: [0.58, 0.30, 1.0] },
+    listening: { pulse: 0.62, glow: 1.25, colA: [0.16, 0.88, 1.0],  colB: [0.34, 0.52, 1.0] },
+    thinking:  { pulse: 0.85, glow: 1.3,  colA: [0.50, 0.34, 1.0],  colB: [0.82, 0.26, 1.0] },
+    speaking:  { pulse: 0.50, glow: 1.35, colA: [0.20, 0.78, 1.0],  colB: [0.72, 0.36, 1.0] },
+  };
+
+  function setState(s) {
+    if (!STATE_STYLE[s]) return;
+    ST.state = s;
+    if (s === 'listening') { ST.tiltT = -0.06; ST.browT = 0.18; ST.gazeTX = 0.06; }
+    else if (s === 'thinking') { ST.tiltT = 0.05; ST.browT = 0.32; ST.gazeTX = -0.18; ST.gazeTY = 0.10; }
+    else if (s === 'speaking') { ST.tiltT = 0.02; ST.browT = 0.14; ST.gazeTX = 0; ST.gazeTY = 0; ST.smileT = 0.35; }
+    else { ST.tiltT = 0; ST.browT = 0; ST.gazeTX = 0; ST.gazeTY = 0; ST.smileT = 0.12; }
+  }
+
+  addEventListener('message', function (e) {
+    var d = e && e.data;
+    if (!d) return;
+    if (typeof d.state === 'string') setState(d.state);
+    if (d.speak && typeof d.speak === 'object') {
+      var dt = performance.now() - (d.speak.timestamp || 0);
+      if (dt >= 0 && dt < 400) { ENERGY = Math.max(0, Math.min(1, +d.speak.level || 0)); lastSpeechAt = ST.t; }
+    }
+    if (typeof d.energy === 'number') { ENERGY = Math.max(0, Math.min(1, d.energy)); lastSpeechAt = ST.t; }
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // Uniform plumbing
+  function locate(p) {
+    return {
+      aPos: gl.getAttribLocation(p, 'aPos'),
+      aNrm: gl.getAttribLocation(p, 'aNrm'),
+      uProj: gl.getUniformLocation(p, 'uProj'),
+      uView: gl.getUniformLocation(p, 'uView'),
+      uModel: gl.getUniformLocation(p, 'uModel'),
+      uCam: gl.getUniformLocation(p, 'uCam'),
+      uTime: gl.getUniformLocation(p, 'uTime'),
+      uPulse: gl.getUniformLocation(p, 'uPulse'),
+      uGlow: gl.getUniformLocation(p, 'uGlow'),
+      uAlpha: gl.getUniformLocation(p, 'uAlpha'),
+      uColA: gl.getUniformLocation(p, 'uColA'),
+      uColB: gl.getUniformLocation(p, 'uColB'),
+      uCol: gl.getUniformLocation(p, 'uCol'),
+      uI: gl.getUniformLocation(p, 'uI'),
+    };
+  }
+  var H = locate(progHolo), G = locate(progGlow), A = locate(progAura);
+
+  function bindMesh(m, loc) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
+    gl.enableVertexAttribArray(loc.aPos);
+    gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.nbo);
+    gl.enableVertexAttribArray(loc.aNrm);
+    gl.vertexAttribPointer(loc.aNrm, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
+  }
+
+  var CAM = [0, 0.05, 5.6];
+  var proj = M4.perspective(0.62, 1.0, 0.1, 60);
+
+  function drawHolo(m, model, style, alpha, camPos) {
+    gl.useProgram(progHolo);
+    bindMesh(m, H);
+    gl.uniformMatrix4fv(H.uProj, false, proj);
+    gl.uniformMatrix4fv(H.uView, false, view);
+    gl.uniformMatrix4fv(H.uModel, false, model);
+    gl.uniform3fv(H.uCam, camPos);
+    gl.uniform1f(H.uTime, ST.t);
+    gl.uniform1f(H.uPulse, style.pulse + ST.pulse * 0.5 + ENERGY * 0.4);
+    gl.uniform1f(H.uGlow, style.glow + ENERGY * 0.6);
+    gl.uniform1f(H.uAlpha, alpha == null ? 1.0 : alpha);
+    gl.uniform3fv(H.uColA, style.colA);
+    gl.uniform3fv(H.uColB, style.colB);
+    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function drawGlow(m, model, col, intensity, camPos) {
+    gl.useProgram(progGlow);
+    bindMesh(m, G);
+    gl.uniformMatrix4fv(G.uProj, false, proj);
+    gl.uniformMatrix4fv(G.uView, false, view);
+    gl.uniformMatrix4fv(G.uModel, false, model);
+    gl.uniform3fv(G.uCol, col);
+    gl.uniform1f(G.uI, intensity);
+    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function drawAura(m, model, col) {
+    gl.useProgram(progAura);
+    bindMesh(m, A);
+    gl.uniformMatrix4fv(A.uProj, false, proj);
+    gl.uniformMatrix4fv(A.uView, false, view);
+    gl.uniformMatrix4fv(A.uModel, false, model);
+    gl.uniform1f(A.uTime, ST.t);
+    gl.uniform3fv(A.uCol, col);
+    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Sizing
+  var dpr = 1;
+  function resize() {
+    var w = canvas.clientWidth || window.innerWidth || 360;
+    var h = canvas.clientHeight || window.innerHeight || 640;
+    dpr = Math.min(window.devicePixelRatio || 1, /Android/.test(navigator.userAgent) ? 1.5 : 2);
+    canvas.width = Math.max(2, Math.round(w * dpr));
+    canvas.height = Math.max(2, Math.round(h * dpr));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    proj = M4.perspective(0.62, canvas.width / canvas.height, 0.1, 60);
+  }
+  resize();
+  addEventListener('resize', resize);
+
+  // ---------------------------------------------------------------------------------------------
+  // Animation
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.clearColor(0.02, 0.027, 0.059, 1);
+
+  var view = M4.ident();
+  var lookAt = (function () {
+    function sub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+    function dot(a, b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; }
+    function cross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+    function norm(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; }
+    return function (eye, ctr, up) {
+      var z = norm(sub(eye, ctr)), x = norm(cross(up, z)), y = cross(z, x);
+      return new Float32Array([
+        x[0], y[0], z[0], 0,
+        x[1], y[1], z[1], 0,
+        x[2], y[2], z[2], 0,
+        -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+      ]);
+    };
+  })();
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(x, a, b) { return Math.min(b, Math.max(a, x)); }
+
+  var last = performance.now();
+  var ACCENTS = { idle: [0.16, 0.72, 1.0], listening: [0.2, 0.95, 1.0], thinking: [0.6, 0.34, 1.0], speaking: [0.34, 0.74, 1.0] };
+  var curColA = [0.10, 0.62, 1.0], curColB = [0.58, 0.30, 1.0];
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    ST.t += dt;
+
+    // Smooth energy (decay when no data arrived recently)
+    if (ST.t - lastSpeechAt > 0.28) ENERGY *= Math.exp(-dt / 0.12);
+    var style = STATE_STYLE[ST.state];
+    ST.pulse = lerp(ST.pulse, style.pulse, 1 - Math.exp(-dt * 3));
+    curColA[0] = lerp(curColA[0], style.colA[0], 1 - Math.exp(-dt * 2.5));
+    curColA[1] = lerp(curColA[1], style.colA[1], 1 - Math.exp(-dt * 2.5));
+    curColA[2] = lerp(curColA[2], style.colA[2], 1 - Math.exp(-dt * 2.5));
+    curColB[0] = lerp(curColB[0], style.colB[0], 1 - Math.exp(-dt * 2.5));
+    curColB[1] = lerp(curColB[1], style.colB[1], 1 - Math.exp(-dt * 2.5));
+    curColB[2] = lerp(curColB[2], style.colB[2], 1 - Math.exp(-dt * 2.5));
+    var ss = { pulse: ST.pulse, glow: style.glow, colA: curColA, colB: curColB };
+
+    // Behavioural timers
+    ST.nextBlink -= dt;
+    if (ST.nextBlink <= 0) { ST.nextBlink = 2.4 + Math.random() * 3.6; ST.blink = 1; }
+    ST.blink = Math.max(0, ST.blink - dt * 7.5);
+    var lid = ST.blink > 0 ? Math.sin(Math.min(1, ST.blink) * Math.PI) : 0; // 0 open .. 1 closed
+    var eyeOpen = 1 - 0.92 * lid;
+
+    ST.nextGaze -= dt;
+    if (ST.nextGaze <= 0) {
+      ST.nextGaze = 1.4 + Math.random() * 2.2;
+      ST.gazeTX = (Math.random() - 0.5) * (ST.state === 'idle' ? 0.5 : 0.3);
+      ST.gazeTY = (Math.random() - 0.5) * 0.28;
+      if (ST.state === 'speaking') { ST.gazeTX *= 0.4; }
+    }
+    ST.gazeX = lerp(ST.gazeX, ST.gazeTX, 1 - Math.exp(-dt * 4));
+    ST.gazeY = lerp(ST.gazeY, ST.gazeTY, 1 - Math.exp(-dt * 4));
+    ST.brow = lerp(ST.brow, ST.browT + (ST.state === 'thinking' ? 0.1 * Math.sin(ST.t * 2.4) : 0), 1 - Math.exp(-dt * 5));
+    ST.smile = lerp(ST.smile, ST.smileT, 1 - Math.exp(-dt * 3));
+    ST.tilt = lerp(ST.tilt, ST.tiltT + Math.sin(ST.t * 0.7) * 0.014, 1 - Math.exp(-dt * 3));
+    ST.turn = Math.sin(ST.t * 0.32) * 0.08 + ST.gazeX * 0.22;
+    ST.nod = Math.sin(ST.t * 0.5) * 0.018;
+
+    // Speech mouth: combines host energy with a syllable wobble so it never freezes.
+    var speech = ST.state === 'speaking' ? clamp(ENERGY * 1.25 + 0.10, 0, 1) : 0;
+    var wobble = speech > 0 ? (0.5 + 0.5 * Math.sin(ST.t * 23)) * 0.25 * speech : 0;
+    var mouthTarget = clamp(speech + wobble, 0, 1);
+    ST.mouth = lerp(ST.mouth, mouthTarget, 1 - Math.exp(-dt * (mouthTarget > ST.mouth ? 26 : 12)));
+
+    // Camera — subtle breathing sway
+    var camPos = [
+      Math.sin(ST.t * 0.28) * 0.10,
+      0.10 + Math.sin(ST.t * 0.42) * 0.04,
+      CAM[2]
+    ];
+    view = lookAt(camPos, [0, 0.12, 0], [0, 1, 0]);
+
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+
+    // Head hierarchy: root (bob/turn) -> head (tilt/nod) -> features
+    var root = M4.mul(M4.translate(0, 0.34 + Math.sin(ST.t * 0.55) * 0.02, 0), M4.rotateY(ST.turn));
+    var head = M4.mul(root, M4.mul(M4.translate(0, 1.12, 0), M4.mul(M4.rotateZ(ST.tilt), M4.rotateX(ST.nod + ST.gazeY * 0.12))));
+    var inv = M4.mul(head, M4.ident());
+
+    // Hologram surfaces (additive)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.depthMask(false);
+    drawHolo(BUST, root, ss, 0.92, camPos);
+    drawHolo(COLLAR, M4.mul(root, M4.translate(0, 0.02, 0)), ss, 0.9, camPos);
+    drawHolo(NECK, M4.mul(root, M4.translate(0, 0.92, 0)), ss, 0.9, camPos);
+    // head: cranium + jaw (jaw slightly narrower, pushed down)
+    drawHolo(HEAD, M4.mul(head, M4.scale(1.0, 1.0, 0.98)), ss, 1.0, camPos);
+    drawHolo(JAW, M4.mul(head, M4.mul(M4.translate(0, -0.52, 0.02), M4.scale(1.0, 1.0, 1.0))), ss, 0.92, camPos);
+    // Hair: crown cap + long back fall
+    drawHolo(HAIR, M4.mul(head, M4.mul(M4.translate(0, 0.06, -0.02), M4.scale(1.0, 1.0, 1.0))), ss, 0.72, camPos);
+    drawHolo(HAIR_BACK, M4.mul(root, M4.translate(0, 0.62, -0.42)), ss, 0.62, camPos);
+    // Ears
+    drawHolo(EAR_L, M4.mul(head, M4.translate(0.86, -0.14, 0.02)), ss, 0.8, camPos);
+    drawHolo(EAR_R, M4.mul(head, M4.translate(-0.86, -0.14, 0.02)), ss, 0.8, camPos);
+
+    // Halo rings — slowly counter-rotate
+    drawHolo(HALO, M4.mul(root, M4.mul(M4.translate(0, 2.05, 0), M4.mul(M4.rotateX(1.32), M4.rotateZ(ST.t * 0.25)))), ss, 0.55, camPos);
+    drawHolo(HALO2, M4.mul(root, M4.mul(M4.translate(0, 2.15, 0), M4.mul(M4.rotateX(1.2), M4.rotateZ(-ST.t * 0.18)))), ss, 0.4, camPos);
+
+    gl.depthMask(true);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.DEPTH_TEST);
+    // Energy motes
+    for (var i = 0; i < NODES.length; i++) {
+      var nd = NODES[i];
+      var yy = nd.y + Math.sin(ST.t * nd.speed + nd.phase) * 0.22;
+      var mm = M4.mul(M4.translate(nd.x, yy, nd.z), M4.ident());
+      drawGlow(nd.mesh, mm, ACCENTS[ST.state], 0.55 + 0.35 * ST.pulse + 0.4 * ENERGY, camPos);
+    }
+    gl.enable(gl.DEPTH_TEST);
+
+    // --- Eyes: whites, iris, brows; all under the head transform ---
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.depthMask(false);
+    var eyeScaleOpen = M4.scale(1, eyeOpen, 1);
+    var gx = ST.gazeX * 0.05, gy = ST.gazeY * 0.035;
+    var eyeL = M4.mul(head, M4.mul(M4.translate(0.30, 0.02, 0.80), M4.mul(eyeScaleOpen, M4.rotateY(0.22))));
+    var eyeR = M4.mul(head, M4.mul(M4.translate(-0.30, 0.02, 0.80), M4.mul(eyeScaleOpen, M4.rotateY(-0.22))));
+    drawGlow(EYE_WHITE_L, eyeL, [0.72, 0.92, 1.0], 0.55 + 0.25 * ST.pulse, camPos);
+    drawGlow(EYE_WHITE_R, eyeR, [0.72, 0.92, 1.0], 0.55 + 0.25 * ST.pulse, camPos);
+    // iris + pupil
+    var irisL = M4.mul(eyeL, M4.translate(gx, gy, 0.055));
+    var irisR = M4.mul(eyeR, M4.translate(gx, gy, 0.055));
+    drawGlow(IRIS_L, irisL, [0.28, 0.9, 1.0], 1.05 + 0.4 * ST.pulse, camPos);
+    drawGlow(IRIS_R, irisR, [0.28, 0.9, 1.0], 1.05 + 0.4 * ST.pulse, camPos);
+    // brows: raise with ST.brow, slight arch
+    var browY = 0.34 + ST.brow * 0.06;
+    drawGlow(BROW_L, M4.mul(head, M4.mul(M4.translate(0.30, browY, 0.80), M4.rotateZ(-0.16 - ST.brow * 0.12))), [0.5, 0.82, 1.0], 0.6, camPos);
+    drawGlow(BROW_R, M4.mul(head, M4.mul(M4.translate(-0.30, browY, 0.80), M4.rotateZ(0.16 + ST.brow * 0.12))), [0.5, 0.82, 1.0], 0.6, camPos);
+    // nose
+    drawHolo(NOSE, M4.mul(head, M4.translate(0, -0.16, 0.92)), ss, 0.5, camPos);
+    // mouth: upper lip, mouth interior (dark), lower lip moves with speech
+    var lipOpen = ST.mouth * 0.13;
+    drawGlow(LIP_UP, M4.mul(head, M4.mul(M4.translate(0, -0.42, 0.86), M4.rotateX(0.08))), [0.78, 0.42, 1.0], 0.8 + 0.3 * ST.smile, camPos);
+    drawGlow(MOUTH_IN, M4.mul(head, M4.mul(M4.translate(0, -0.46 - lipOpen * 0.5, 0.855), M4.scale(1, 1 + lipOpen * 9, 1))), [0.05, 0.02, 0.12], 1.0, camPos);
+    drawGlow(LIP_LO, M4.mul(head, M4.mul(M4.translate(0, -0.50 - lipOpen, 0.86), M4.rotateX(-0.10 - lipOpen * 1.4))), [0.86, 0.52, 1.0], 0.85 + 0.3 * ST.smile + 0.4 * ENERGY, camPos);
+    // Smile: corners lift subtly
+    gl.depthMask(true);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // Aura glow behind bust
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.depthMask(false);
+    var aura = M4.mul(M4.translate(0, 0.6, -1.6), M4.scale(2.4, 2.9, 0.4));
+    drawAura(sphere(10, 18), aura, ACCENTS[ST.state]);
+    gl.depthMask(true);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
+  requestAnimationFrame(frame);
+
+  // Announce ready after a couple of frames so the host can fade in without a flash.
+  var frames = 0;
+  function readyTick() {
+    frames++;
+    if (frames === 3) { stage.style.opacity = 1; try { parent.postMessage({ ready: true }, '*'); } catch (e) {} }
+    else requestAnimationFrame(readyTick);
+  }
+  requestAnimationFrame(readyTick);
+
+  // ---------------------------------------------------------------------------------------------
+  // 2D fallback when WebGL is unavailable: a painted neon silhouette that still reacts to state.
+  function draw2DFallback(g) {
+    var st = 'idle', t = 0;
+    function size() {
+      var w = canvas.clientWidth || window.innerWidth || 360;
+      var h = canvas.clientHeight || window.innerHeight || 640;
+      var d = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = w * d; canvas.height = h * d;
+      g.setTransform(d, 0, 0, d, 0, 0);
+    }
+    size(); addEventListener('resize', size);
+    addEventListener('message', function (e) { if (e.data && typeof e.data.state === 'string') st = e.data.state; });
+    var COL = { idle: '#2ad4ff', listening: '#32f0ff', thinking: '#a45cff', speaking: '#5bb8ff' };
+    (function loop(now) {
+      requestAnimationFrame(loop);
+      t = now / 1000;
+      var w = canvas.clientWidth, h = canvas.clientHeight;
+      g.clearRect(0, 0, w, h);
+      var cx = w / 2, cy = h * 0.42, R = Math.min(w, h) * 0.24;
+      var col = COL[st] || COL.idle;
+      g.save();
+      g.shadowColor = col; g.shadowBlur = 26;
+      g.strokeStyle = col; g.lineWidth = 2.5; g.globalAlpha = 0.85;
+      // head
+      g.beginPath(); g.ellipse(cx, cy, R * 0.8, R, 0, 0, Math.PI * 2); g.stroke();
+      // shoulders
+      g.beginPath(); g.ellipse(cx, cy + R * 2.05, R * 1.45, R * 0.7, 0, Math.PI, Math.PI * 2); g.stroke();
+      // eyes blink / mouth talk
+      var blink = (Math.sin(t * 1.6) > 0.985) ? 0.15 : 1;
+      g.fillStyle = col; g.globalAlpha = 0.95;
+      g.beginPath(); g.ellipse(cx - R * 0.3, cy - R * 0.05, R * 0.11, R * 0.06 * blink, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(cx + R * 0.3, cy - R * 0.05, R * 0.11, R * 0.06 * blink, 0, 0, Math.PI * 2); g.fill();
+      var mouth = st === 'speaking' ? (0.06 + 0.1 * Math.abs(Math.sin(t * 16))) * R : R * 0.05;
+      g.beginPath(); g.ellipse(cx, cy + R * 0.45, R * 0.2, mouth, 0, 0, Math.PI * 2); g.fill();
+      // rings
+      g.globalAlpha = 0.5; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(cx, cy, R * 1.35 + Math.sin(t) * 4, 0, Math.PI * 2); g.stroke();
+      g.restore();
+    })(performance.now());
+  }
+
+  window.Holo = {
+    setState: setState,
+    getState: function () { return ST.state; },
+    debug: function () { return { state: ST.state, energy: ENERGY, mouth: ST.mouth, t: ST.t }; },
+    fallback: draw2DFallback
+  };
+})();
+</script>
+</body>
+</html>

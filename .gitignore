@@ -133,3 +133,16 @@ minion_logs/
 oj-debug.*.json
 
 desktop/src-tauri/binaries/ollama-*
+
+# ---------------------------------------------------------------------------
+# Standalone Android app: the web UI is built from frontend/ by CI into the
+# APK assets (ULTRON_ANDROID=1 vite build). Never checked in.
+# ---------------------------------------------------------------------------
+android-app/app/src/main/assets/www/
+android-app/.gradle/
+android-app/app/build/
+android-app/build/
+android-app/local.properties
+ci-logs/
+build-logs/
+release/

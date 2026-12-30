@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">My Personal AI Assistant</string>
+    <string name="main_activity_title">My Personal AI Assistant</string>
+    <string name="pilot_name">AI Assistant Pilot</string>
+    <string name="pilot_about">Lets your assistant read the screen, tap and type for you, only while it does something you asked for in the app. The words on the screen then go to the AI you chose. It asks before sending, buying or deleting, never types passwords, and stays out of banking apps. Stop it with the STOP button.</string>
+    <string name="reminder_channel">Reminders</string>
+</resources>

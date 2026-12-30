@@ -42,7 +42,12 @@ const omniTarget = (process.env.OMNIROUTE_URL || 'http://127.0.0.1:20128')
   .replace(/\/+$/, '');
 const omniKey = (process.env.OMNIROUTE_API_KEY || '').trim();
 
+// Standalone Android app (android-app/): the WebView loads assets/www/index.html from
+// https://appassets.androidplatform.net, so every URL must be relative to that folder.
+const androidBuild = process.env.ULTRON_ANDROID === '1';
+
 export default defineConfig({
+  base: androidBuild ? './' : '/',
   define: {
     'import.meta.env.VITE_ULTRON_CLOUD_MODEL': JSON.stringify(
       process.env.ULTRON_CLOUD_MODEL || process.env.OMNIROUTE_MODEL || 'ultron-free',
@@ -56,7 +61,9 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
+    // The standalone Android app ships its assets inside the APK and updates the whole
+    // APK, so a service worker would only risk serving stale files after an update.
+    ...(androidBuild ? [] : [VitePWA({
       registerType: 'autoUpdate',
       manifest: {
         id: '/ultron',
@@ -77,10 +84,10 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         navigateFallbackDenylist: [/^\/v1\//, /^\/health/, /^\/dashboard/, /^\/api\//],
       },
-    }),
+    })]),
   ],
   build: {
-    outDir: '../src/ultron/server/static',
+    outDir: androidBuild ? '../android-app/app/src/main/assets/www' : '../src/ultron/server/static',
     emptyOutDir: true,
     // Preserve the Vite 6 browser baseline for existing desktop webviews.
     target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],

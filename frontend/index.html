@@ -25,6 +25,8 @@
       root.textContent = 'Ultron can\'t start here yet. Update "Android System WebView" and Chrome in the Play Store, then open Ultron again.';
     }, 10000);
   </script>
+  <!-- Standalone Android app: Tauri-compatible IPC over the Activity bridge (no-op elsewhere). -->
+  <script src="./tauri-shim.js"></script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
