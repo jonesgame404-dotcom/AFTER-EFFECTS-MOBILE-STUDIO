@@ -6,17 +6,20 @@ on:
       - "arena/438959ab-after-effects-mobile-studio"
     paths-ignore:
       - "build-logs/**"
+      - "release/**"
   workflow_dispatch:
 
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Probe runner toolchain
         run: |
-          echo "runner ok"
-          java -version 2>&1 || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}" 2>/dev/null || true
-          node --version || true
+          echo "=== java ==="; java -version 2>&1 || true
+          echo "=== ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT ==="
+          ls "$ANDROID_HOME" 2>/dev/null || true
+          echo "=== platforms ==="; ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+          echo "=== build-tools ==="; ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
+          echo "=== node ==="; node --version; npm --version
+          echo "=== gradle ==="; gradle --version 2>/dev/null | head -5 || true
