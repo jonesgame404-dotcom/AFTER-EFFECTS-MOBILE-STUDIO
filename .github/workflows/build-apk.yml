@@ -1,0 +1,22 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - "arena/438959ab-after-effects-mobile-studio"
+    paths-ignore:
+      - "build-logs/**"
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe runner toolchain
+        run: |
+          echo "runner ok"
+          java -version 2>&1 || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}" 2>/dev/null || true
+          node --version || true
