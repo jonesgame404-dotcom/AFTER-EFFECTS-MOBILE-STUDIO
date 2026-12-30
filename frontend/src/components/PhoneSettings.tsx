@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, BellRing, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, Smartphone, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import { onNativePhone, onWebPhone, type PhoneLink } from '../lib/phone';
 import { PhoneVoicePicker } from './PhoneVoicePicker';
+import { PhoneControl } from './PhoneControl';
+import { PhoneReminders } from './PhoneReminders';
+import { PhonePrivacy } from './PhonePrivacy';
+import { PhoneDiagnostics } from './PhoneDiagnostics';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import type { Settings } from '../pages/UltronPage';
@@ -14,7 +18,7 @@ import { UpdateRow, type UpdateState } from './PhoneUpdate';
  * Settings on the phone, laid out like Android's own: a short menu with the current value under
  * each name, every topic on its own page, and "About and help" last. The PC keeps its drawer.
  */
-export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes';
+export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes' | 'phone' | 'reminders' | 'privacy' | 'diag';
 const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', help: 'about', notes: 'about' };
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
@@ -32,6 +36,10 @@ const TITLES: Record<SettingsPage, string> = {
   about: 'About and help',
   help: 'What you can say',
   notes: 'What’s new',
+  phone: 'Phone control',
+  reminders: 'Reminders & routines',
+  privacy: 'Privacy & permissions',
+  diag: 'Diagnostics',
 };
 const LANGS: Record<Settings['lang'], string> = {
   'en-IN': 'English (India)',
@@ -122,9 +130,12 @@ export function PhoneSettings(p: Props) {
               <Row icon={AudioLines} name="Voice and language" now={`${voiceName}, ${LANGS[s.lang]}`} onClick={() => go('voice')} />
               <Row icon={MessageSquareText} name="Conversation" now={`${s.replyStyle === 'short' ? 'Short' : 'Detailed'} replies${s.callMe ? `, calls you ${s.callMe}` : ''}`} onClick={() => go('talk')} />
               <Row icon={Palette} name="Look and theme" now={`${LOOKS.find(([l]) => l === lookOf(s))?.[1]}, ${p.accents[s.accent].label}`} onClick={() => go('look')} />
+              {!web && <Row icon={Smartphone} name="Phone control" now="Battery, volume, flashlight, apps" onClick={() => go('phone')} />}
+              {!web && <Row icon={BellRing} name="Reminders & routines" now="Alarms that ring with the app closed" onClick={() => go('reminders')} />}
             </Card>
             <Card>
               <Row icon={Heart} name="Support Ultron" now={p.supporter ? `Thank you, ${p.supporter.who}` : 'Ultron is free. Help keep it going'} onClick={() => go('support')} />
+              {!web && <Row icon={CircleHelp} name="Privacy & permissions" now="What it can use, and what stays here" onClick={() => go('privacy')} />}
               <Row icon={CircleHelp} name="About and help" now={web ? 'What you can say, privacy, source code' : found ? `Version ${found} is ready for you` : `Version ${version}`} dot={!!found} onClick={() => go('about')} />
             </Card>
           </>
@@ -262,6 +273,11 @@ export function PhoneSettings(p: Props) {
           </>
         )}
 
+        {page === 'phone' && <PhoneControl />}
+        {page === 'reminders' && <PhoneReminders />}
+        {page === 'privacy' && <PhonePrivacy />}
+        {page === 'diag' && <PhoneDiagnostics />}
+
         {page === 'support' && <Support supporter={p.supporter} onKey={p.onKey} onSupport={p.onSupport} />}
 
         {page === 'about' && (
@@ -270,6 +286,7 @@ export function PhoneSettings(p: Props) {
             <Card>
               {!web && <Row name="What’s new" now="What changed in each version" onClick={() => go('notes')} />}
               <Row name="What you can say" now="Examples for everything Ultron does" onClick={() => go('help')} />
+              {!web && <Row name="Diagnostics" now="Versions, permissions, speech: a health check" onClick={() => go('diag')} />}
             </Card>
             <Links from={[['problem', 'Report a problem', 'Opens GitHub. Never post your AI keys'], ['privacy', 'Privacy', 'What leaves your phone, and where it goes'], ['star', 'Source code', 'Open source, by Nitish and contributors']]} />
             <h3>Credits</h3>
@@ -442,4 +459,33 @@ const CSS = `
 /* narrow phones, big text: the colours wrap */
 .jv-phone .ps .jv-swatches{flex-wrap:wrap;justify-content:flex-start;gap:12px}
 @media (prefers-reduced-motion:reduce){.jv-phone .jv-drawer.ps,.ps-page{animation:none}}
+/* Phone control / reminders / privacy / diagnostics (MY PERSONAL AI ASSISTANT) */
+.air-card{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.air-card>*+*{border-top:0}
+.air-card h4{margin:0;font:500 17px/1.3 "Geist Variable",sans-serif;color:var(--text)}
+.air-grid{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;align-items:baseline;font-size:15px}
+.air-grid>span:nth-child(odd){color:var(--muted)}
+.air-grid>b{font-weight:500;text-align:right;color:var(--text)}
+.air-btns{display:flex;flex-wrap:wrap;gap:8px}
+.air-btns button{flex:0 1 auto;min-height:44px;padding:10px 16px;border:1px solid var(--edge);border-radius:999px;background:rgba(255,255,255,.04);color:var(--text);font:500 14px/1.2 "Geist Variable",sans-serif;cursor:pointer}
+.air-btns button.on{background:var(--acc);border-color:var(--acc);color:#0a0303}
+.air-btns button:active{opacity:.7}
+.air-apps{display:flex;flex-wrap:wrap;gap:6px;max-height:38dvh;overflow-y:auto}
+.air-apps button{padding:8px 12px;border:1px solid var(--edge);border-radius:999px;background:none;color:var(--text);font-size:14px;cursor:pointer}
+.air-rem{display:flex;flex-direction:column;gap:8px;padding:10px 0}
+.air-rem+.air-rem{border-top:1px solid var(--edge)}
+.air-rem.off b,.air-rem.off small{opacity:.55}
+.air-rem b{display:block;font-size:16px;font-weight:500}
+.air-rem small{display:block;margin-top:2px;font-size:13px;color:var(--muted)}
+.air-perm{display:flex;align-items:center;gap:14px;padding:8px 0}
+.air-perm+.air-perm{border-top:1px solid var(--edge)}
+.air-perm span:first-child{flex:1;min-width:0}
+.air-perm b{display:block;font-size:16px;font-weight:500}
+.air-perm small{display:block;margin-top:2px;font-size:13px;color:var(--muted)}
+.air-on{flex:none;padding:4px 12px;border-radius:999px;background:rgba(75,224,138,.16);color:#4be08a;font-size:13px;font-weight:600}
+.air-off{flex:none;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--muted);font-size:13px;font-weight:600}
+.air-big{font:500 30px/1 "Geist Variable",sans-serif;letter-spacing:-.02em;color:var(--text)}
+.air-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:15px}
+.air-checks li.ok{color:#4be08a}
+.air-checks li.bad{color:var(--muted)}
 `;

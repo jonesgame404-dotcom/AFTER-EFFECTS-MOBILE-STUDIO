@@ -68,7 +68,7 @@ jobs:
           fi
 
       - name: Commit the build log and APK to the branch
-        if: always()
+        if: always() && !cancelled()
         run: |
           {
             echo "run: $GITHUB_RUN_ID  commit: $GITHUB_SHA  at: $(date -u +%FT%TZ)"
@@ -87,5 +87,6 @@ jobs:
           [ -f build-logs/build-output.txt ] && git add -f build-logs/build-output.txt
           [ -f release/MyPersonalAIAssistant-debug.apk ] && git add -f release/MyPersonalAIAssistant-debug.apk
           git commit -m "ci: build log and APK for ${GITHUB_SHA::7} [skip ci]" || true
-          git pull --rebase origin "${GITHUB_REF_NAME}" || true
+          # Another run may have committed a log meanwhile: keep OUR build outputs on conflict.
+          git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" || { git rebase --abort || true; git reset --soft "origin/${GITHUB_REF_NAME}" || true; git add -A build-logs release 2>/dev/null; git commit -m "ci: build log and APK for ${GITHUB_SHA::7} [skip ci]" || true; }
           git push origin "HEAD:${GITHUB_REF_NAME}" || true

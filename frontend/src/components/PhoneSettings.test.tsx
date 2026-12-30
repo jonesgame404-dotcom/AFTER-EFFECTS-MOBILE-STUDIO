@@ -31,8 +31,8 @@ beforeEach(() => {
 it('lists every topic with its value now, About and help last', () => {
   const menu = html('menu');
   const names = [...menu.matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
-  expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Support Ultron', 'About and help']);
-  for (const now of ['Add a free key', 'Female, English (India)', 'Short replies, calls you sir', 'Neural orb, Ultron red', 'Version 1.0.6']) expect(menu).toContain(now);
+  expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Phone control', 'Reminders &amp; routines', 'Support Ultron', 'Privacy &amp; permissions', 'About and help']);
+  for (const now of ['Add a free key', 'Female, English (India)', 'Short replies, calls you sir', 'Neural orb, Ultron red', 'Version 1.0.6']) expect(menu, now).toContain(now);
 });
 
 it('marks About and help when a new version is out', () => {
@@ -52,7 +52,11 @@ it('keeps every setting reachable', () => {
     ['voice', ['Voice engine', 'Emma'], linked],
     ['talk', ['Replies', 'Ultron calls you', 'Who made it']],
     ['talk', ['ADHD mode'], linked],
-    ['look', ['Neural orb', 'Web orb', 'Humanoid', 'aria-label="Violet"']],
+    ['look', ['Neural orb', 'Web orb', 'Hologram (ARIA)', 'Humanoid', 'aria-label="Violet"']],
+    ['phone', ['Phone control is available in the Android app']],
+    ['reminders', ['Reminders that ring with the app closed']],
+    ['privacy', ['What the assistant can use', 'What stays on this phone', 'No hidden monitoring']],
+    ['diag', ['App version', 'Health check']],
     ['support', ['Supporter key', 'Support Ultron']],
     ['about', ['Check for updates', 'What’s new', 'What you can say', 'Report a problem', 'Privacy', 'Source code', 'Credits', '@mrashwathama on Instagram', 'Open projects', 'Reset settings']],
     ['notes', NOTES.map((n) => `Version ${n.version}`)],
