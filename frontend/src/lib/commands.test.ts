@@ -32,6 +32,8 @@ it.each([
   ['torch off', { action: 'torch', number: 0 }],
   ["what's my battery", { action: 'battery' }],
   ['call +91 98765 43210', { action: 'call', text: '+919876543210' }],
+  ['text 98765 43210 saying I am running late', { action: 'sms', text: '9876543210|I am running late' }],
+  ['send a message to +91 98765 43210', { action: 'sms', text: '+919876543210|' }],
   ['play Lonely by Akon', { action: 'playthis', text: 'Lonely by Akon' }],
   ['play a song called Kesariya on YouTube', { action: 'playthis', text: 'Kesariya' }],
 ])('%s', (text, want) => expect(said(text)).toEqual(want));

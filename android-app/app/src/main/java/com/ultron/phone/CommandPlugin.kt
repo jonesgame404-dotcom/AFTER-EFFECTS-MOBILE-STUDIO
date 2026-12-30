@@ -131,6 +131,17 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         "battery" -> battery()
         // The dialer opens with the number: you press call.
         "call" -> if (!Regex("""\+?\d{3,15}""").matches(a.text)) null else { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.text, null))); "Press call when you're ready." }
+        // MY PERSONAL AI ASSISTANT: "text 98765 43210 saying I'm running late" opens the SMS
+        // composer pre-filled — nothing is sent without you pressing send in your messaging app.
+        "sms" -> {
+            val cut = a.text.split('|', limit = 2)
+            val num = cut.getOrNull(0)?.filter { it.isDigit() || it == '+' } ?: ""
+            val body = cut.getOrNull(1)?.take(400) ?: ""
+            if (!Regex("""\+?\d{3,15}""").matches(num)) null else {
+                go(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(num))).apply { if (body.isNotBlank()) putExtra("sms_body", body) })
+                "Message ready. Press send in your messaging app when you're happy with it."
+            }
+        }
         "playthis" -> play(a.text.take(100))
         else -> null
     }

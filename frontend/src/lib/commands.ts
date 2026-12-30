@@ -96,6 +96,11 @@ const RULES: Rule[] = [
   [`(?:(?:give|read|tell) me |what(?:'?s| is) |start |read )?(?:(?:my|the|a|today'?s) )?(?:morning|daily) brief(?:ing)?(?: (?:for|in) (?!(?:english|hindi|hinglish|spanish|portuguese|german|french|russian|korean|chinese)$)(?!.*\\b(?:sentences?|words?|minutes?|seconds?|short|detail|my|me|the|today|tomorrow)\\b)([\\p{L}\\p{M} .'-]{2,50}))?|brief me`, (m) => ({ action: 'brief', text: (m[1] ?? '').trim() })],
   // A number only: names need the contacts permission, which comes later.
   ['(?:call|dial|phone) (\\+?[\\d ()-]{3,20})', (m) => ({ action: 'call', text: m[1].replace(/[^\d+]/g, '') })],
+  // Text message: opens the composer pre-filled; nothing is sent until you press send.
+  ['(?:text|sms|message|send (?:a )?(?:text|sms|message) to) (\\+?[\\d ()-]{3,20})(?: (?:saying|that says|with|about|to say) (.{1,300}))?', (m) => {
+    const number = m[1].replace(/[^\d+]/g, '');
+    return number.length >= 3 ? { action: 'sms', text: `${number}|${(m[2] ?? '').trim()}` } : null;
+  }],
   ['play (?!(?:me |a |an |the |some |any |my )*(?:games?|quiz|chess|cards|trivia|music|songs?|videos?|something|anything|along|with|it|that|this|them|one|store)$)(?!.*\\b(?:game|quiz|chess|with me|and then)\\b)(.{2,80})', (m) => {
     const what = m[1].replace(/^(?:me )?(?:(?:a|the|this|some) )?(?:(?:song|track|video)s? (?:called|named|of|by) )?/i, '').trim();
     const on = what.match(/^(.{2,}) (?:on|in|with) (youtube|spotify)$/i);

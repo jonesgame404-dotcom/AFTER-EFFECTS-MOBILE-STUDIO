@@ -8,9 +8,11 @@ import {
   mediaRun,
   mediaState,
   openSettingsPage,
+  searchFiles,
   setTorch,
   type DeviceInfo,
   type InstalledApp,
+  type MediaItem,
   type SettingsPageId,
 } from '../lib/air';
 
@@ -49,6 +51,8 @@ export function PhoneControl() {
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   const [showApps, setShowApps] = useState(false);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<MediaItem[] | null>(null);
   const native = airAvailable();
 
   const refresh = useCallback(() => {
@@ -149,6 +153,24 @@ export function PhoneControl() {
                 {a.label}
               </button>
             ))}
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <h4>Find files</h4>
+        <label>
+          Name contains
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="receipt, holiday, song…" maxLength={60} />
+        </label>
+        <div className="air-btns">
+          <button disabled={query.trim().length < 2} onClick={() => void searchFiles(query).then(setFound).catch((e) => setNote(String(e)))}>Search files</button>
+        </div>
+        {found && (
+          <div className="air-apps">
+            {found.length ? found.map((f) => (
+              <span key={f.uri} className="air-file">{f.name} <small>{f.mime || 'file'}</small></span>
+            )) : <p className="jv-hint">No files with that name.</p>}
           </div>
         )}
       </Card>

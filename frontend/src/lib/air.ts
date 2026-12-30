@@ -87,6 +87,11 @@ export async function recentPhotos(kind: 'images' | 'videos' = 'images', limit =
   return r?.items ?? [];
 }
 export const pickPhoto = (): Promise<void> => air('files|pick');
+/** Find files by name (documents, audio, photos) through Android's MediaStore. */
+export async function searchFiles(query: string): Promise<MediaItem[]> {
+  const r = await air<{ items?: MediaItem[] }>('files|search', { query, limit: 60 });
+  return r?.items ?? [];
+}
 
 // ------------------------------------------------------------------ memory (airmemory, AES-GCM + Keystore)
 export async function memoryGet(): Promise<Record<string, unknown>> {

@@ -41,4 +41,6 @@ export const AIR_CSS = `
 .air-checks li.ok{color:#4be08a}
 .air-checks li.bad{color:var(--muted)}
 .air-facts{display:flex;flex-direction:column}
+.air-file{display:inline-flex;align-items:baseline;gap:6px;padding:8px 12px;border:1px solid var(--edge);border-radius:999px;font-size:14px}
+.air-file small{color:var(--muted);font-size:12px}
 `;

@@ -41,6 +41,9 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
             MediaStore.MediaColumns.MIME_TYPE,
         )
         val sort = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+        // Optional name filter ("search my photos for beach") — applied here, not in SQL, so no
+        // user text ever reaches the query string.
+        val want = a.query.trim().lowercase()
         var cursor: Cursor? = null
         try {
             cursor = activity.contentResolver.query(collection, projection, null, null, sort)
@@ -52,11 +55,13 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
                 var n = 0
                 while (cursor.moveToNext() && n < limit) {
+                    val name = cursor.getString(nameCol) ?: ""
+                    if (want.isNotEmpty() && !name.lowercase().contains(want)) continue
                     val id = cursor.getLong(idCol)
                     val uri = Uri.withAppendedPath(collection, id.toString())
                     out.put(JSObject().apply {
                         put("uri", uri.toString())
-                        put("name", cursor.getString(nameCol) ?: "")
+                        put("name", name)
                         put("date", cursor.getLong(dateCol) * 1000L)
                         put("size", cursor.getLong(sizeCol))
                         put("mime", cursor.getString(mimeCol) ?: "")
@@ -69,6 +74,59 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("Android needs photo permission for that")
         } catch (e: Exception) {
             invoke.reject("Couldn't read media")
+        } finally {
+            cursor?.close()
+        }
+    }
+
+    /**
+     * Find files on this phone by name through MediaStore.Files (documents, audio, downloads
+     * that are indexed). Returns names and content URIs only; nothing is opened or sent.
+     */
+    @Command
+    fun search(invoke: Invoke) {
+        val a = invoke.parseArgs(FilesArgs::class.java)
+        val want = a.query.trim().lowercase()
+        if (want.length < 2) return invoke.reject("Type at least two letters to search for")
+        val limit = a.limit.coerceIn(1, 100)
+        val out = JSArray()
+        val collection = MediaStore.Files.getContentUri("external")
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.MIME_TYPE,
+        )
+        val sel = "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+        val args = arrayOf("%$want%")
+        var cursor: Cursor? = null
+        try {
+            cursor = activity.contentResolver.query(collection, projection, sel, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")
+            if (cursor != null) {
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+                var n = 0
+                while (cursor.moveToNext() && n < limit) {
+                    val id = cursor.getLong(idCol)
+                    out.put(JSObject().apply {
+                        put("uri", Uri.withAppendedPath(collection, id.toString()).toString())
+                        put("name", cursor.getString(nameCol) ?: "")
+                        put("date", cursor.getLong(dateCol) * 1000L)
+                        put("size", cursor.getLong(sizeCol))
+                        put("mime", cursor.getString(mimeCol) ?: "")
+                    })
+                    n++
+                }
+            }
+            invoke.resolve(JSObject().apply { put("items", out) })
+        } catch (e: SecurityException) {
+            invoke.reject("Android needs permission to read files for that")
+        } catch (e: Exception) {
+            invoke.reject("Couldn't search files")
         } finally {
             cursor?.close()
         }

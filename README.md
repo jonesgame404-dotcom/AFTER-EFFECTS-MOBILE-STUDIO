@@ -1,3 +1,8 @@
+> **My Personal AI Assistant** — this repository is a fork of [Open Ultron](https://github.com/codeWithNitish01/OpenUltron) (Apache-2.0, by Nitish).
+> It builds **My Personal AI Assistant** (`android-app/`, `com.personalai.assistant`): the same assistant with a holographic female look (ARIA),
+> phone control, reminders and routines, encrypted memory, privacy and diagnostics screens, file search, a gallery photo picker, Kannada and a female voice by default.
+> See [`android-app/README.md`](android-app/README.md) for the Android project and [`NOTICE`](NOTICE) for what changed. The text below describes the original project.
+
 <div align="center">
 
 <img src="assets/ultron-banner.png" alt="Open Ultron: the glowing red neural orb next to the word ULTRON" width="820">
