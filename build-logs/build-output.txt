@@ -82,6 +82,8 @@ See https://kotl.in/gradle/agp-built-in-kotlin for more details.
 > Task :app:checkDebugAarMetadata
 > Task :app:compileDebugKotlin
 > Task :app:mergeExtDexDebug
+> Task :app:mapDebugSourceSetPaths
+> Task :app:mergeLibDexDebug
 
 > Task :app:compileDebugKotlin
 w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/app/tauri/plugin/Invoke.kt:91:72 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Any'.
@@ -95,7 +97,7 @@ w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STU
       activity. Use
       {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)}
       passing in a {@link StartActivityForResult} object for the {@link ActivityResultContract}.
-w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/MainActivity.kt:223:15 'fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/MainActivity.kt:238:15 'fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
       which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
       contracts for common intents available in
       {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
@@ -104,8 +106,8 @@ w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STU
       {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)}
       with the appropriate {@link ActivityResultContract} and handling the result in the
       {@link ActivityResultCallback#onActivityResult(Object) callback}.
-w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/MainActivity.kt:226:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
-w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/MainActivity.kt:227:15 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/MainActivity.kt:241:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/MainActivity.kt:242:15 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
       which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
       contracts for common intents available in
       {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
@@ -114,6 +116,9 @@ w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STU
       {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)} passing
       in a {@link RequestMultiplePermissions} object for the {@link ActivityResultContract} and
       handling the result in the {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/browser/BrowserWindow.kt:85:13 'var databaseEnabled: Boolean' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/browser/BrowserWindow.kt:236:31 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/personalai/assistant/browser/BrowserWindow.kt:775:29 'fun capturePicture(): Picture!' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/ultron/phone/BrainPlugin.kt:215:31 'fun sendMessageAsync(contents: Contents, extraContext: Map<String, Any> = ..., repetitionPenaltyConfig: RepetitionPenaltyConfig? = ..., noRepeatNgramConfig: NoRepeatNgramConfig? = ..., suppressTokensConfig: SuppressTokensConfig? = ..., maxOutputToken: Int? = ..., thinkingConfig: ThinkingConfig? = ..., responseFormat: ResponseFormat? = ..., toolChoice: ToolChoice? = ...): Flow<Message>' is deprecated. Use sendMessageStream instead.
 w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/ultron/phone/PilotService.kt:81:59 'static fun obtain(p0: AccessibilityEvent!): AccessibilityEvent!' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/ultron/phone/PilotService.kt:301:103 'var isChecked: Boolean' is deprecated. Deprecated in Java.
@@ -122,19 +127,17 @@ w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STU
 w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/ultron/phone/PilotService.kt:652:49 'var isChecked: Boolean' is deprecated. Deprecated in Java.
 w: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/app/src/main/java/com/ultron/phone/PilotService.kt:832:101 'var isChecked: Boolean' is deprecated. Deprecated in Java.
 
+> Task :app:compileDebugNavigationResources
+> Task :app:mergeDebugResources
 > Task :app:compileDebugJavaWithJavac
 > Task :app:processDebugJavaRes
-> Task :app:mapDebugSourceSetPaths
-> Task :app:mergeLibDexDebug
-> Task :app:compileDebugNavigationResources
-> Task :app:mergeDebugJavaResource
 > Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug
-> Task :app:mergeDebugResources
 > Task :app:processDebugMainManifest
 > Task :app:processDebugManifest
 > Task :app:mergeDebugJniLibFolders
 > Task :app:processDebugManifestForPackage
+> Task :app:mergeDebugJavaResource
 > Task :app:mergeDebugNativeLibs
 > Task :app:validateSigningDebug
 > Task :app:writeDebugAppMetadata
@@ -152,6 +155,6 @@ Unable to strip the following libraries, packaging them as they are: libLiteRt.s
 
 [Incubating] Problems report is available at: file:///home/runner/work/AFTER-EFFECTS-MOBILE-STUDIO/AFTER-EFFECTS-MOBILE-STUDIO/android-app/build/reports/problems/problems-report.html
 
-BUILD SUCCESSFUL in 2m 11s
+BUILD SUCCESSFUL in 2m 15s
 38 actionable tasks: 38 executed
 Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.6.1/userguide/configuration_cache_enabling.html
