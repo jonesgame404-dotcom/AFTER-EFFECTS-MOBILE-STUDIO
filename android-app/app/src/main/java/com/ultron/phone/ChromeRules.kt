@@ -52,14 +52,57 @@ object ChromeRules {
 
     private val OFFICIAL_TLD = Regex("""(\.gov\.in|\.nic\.in|\.gov|\.nic|\.ac\.in|\.edu\.in)(/|$|[?#])""")
     private val OFFICIAL_WORDS = Regex("""\b(official|government|govt|department|ministry|board|authority|portal|temple|devaswom)\b""", RegexOption.IGNORE_CASE)
-    private val NOISE = Regex("""\b(youtube|facebook|instagram|twitter|x\.com|quora|reddit|pinterest|linkedin|tripadvisor|wikipedia|news|blog|reviews?|hotels?|tours?|travel|packages?|maps?|play store|apk)\b""", RegexOption.IGNORE_CASE)
+    private val NOISE = Regex("""\b(youtube|facebook|instagram|twitter|x\.com|quora|reddit|pinterest|linkedin|tripadvisor|wikipedia|news|blog|reviews?|hotels?|tours?|travel|packages?|maps?|play store|google play|apk)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The real destination of a search-engine redirect link ("…/url?q=https://example.com/&sa=…"),
+     * or the link itself when it is not a redirect.
+     */
+    fun unwrapUrl(url: String): String {
+        val t = url.trim()
+        val m = Regex("""[?&](?:q|url|u)=((?:https?%3A|https?:)[^&]+)""", RegexOption.IGNORE_CASE).find(t) ?: return t
+        val raw = try { java.net.URLDecoder.decode(m.groupValues[1], "UTF-8") } catch (_: Exception) { m.groupValues[1] }
+        return if (raw.startsWith("http", ignoreCase = true)) raw else t
+    }
+
+    /** Command scaffolding that is never part of a site's own name. */
+    private val NAME_SCAFFOLD = setOf(
+        "open", "chrome", "chromium", "google", "search", "website", "web", "site", "official", "login", "log",
+        "sign", "app", "browser", "find", "go", "visit", "www", "com", "http", "https", "the", "and", "for",
+        "please", "my", "me", "into", "with", "using",
+    )
+
+    /** The query's words as a name, for matching a site's own address: "Sabarimala online booking" -> [sabarimala, online, booking]. */
+    private fun nameWords(query: String): List<String> =
+        query.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
+            .filter { it.length >= 3 && it !in NAME_SCAFFOLD }
+            .distinct().take(8)
+
+    /** Two query words written together in a site's own address: "sabarimala"+"online" -> sabarimalaonline.org. */
+    private fun glued(query: String, host: String): Boolean {
+        val w = nameWords(query)
+        val h = host.replace(Regex("[^a-z0-9]"), "")
+        for (i in 0 until w.size - 1) {
+            val pair = (w[i] + w[i + 1]).filter { it.isLetterOrDigit() }
+            if (pair.length >= 8 && h.contains(pair)) return true
+        }
+        return false
+    }
 
     /** How well a result looks like the official site for the query. */
     fun score(title: String, url: String, query: String): Int {
-        val text = "$title $url".lowercase()
+        val link = unwrapUrl(url)
+        val text = "$title $link".lowercase()
+        val host = hostOf(link)
         var s = 0
         for (t in tokens(query)) if (text.contains(t)) s += 3
-        if (OFFICIAL_TLD.containsMatchIn(url.lowercase())) s += 5
+        // A site whose own address carries the query's name ("sabarimalaonline.org" for
+        // "Sabarimala online booking") is the site that was asked for: it outranks even an
+        // official .gov page that merely talks about the same subject (that one is usually
+        // information, not the booking portal). A general word like "booking" is not a name.
+        val named = tokens(query).any { it.length >= 4 && it !in GENERAL && host.contains(it) } || glued(query, host)
+        if (named) s += 8
+        if (!named && OFFICIAL_TLD.containsMatchIn(link.lowercase())) s += 5
         if (OFFICIAL_WORDS.containsMatchIn(text)) s += 2
         if (NOISE.containsMatchIn(text)) s -= 6
         return s
@@ -88,18 +131,35 @@ object ChromeRules {
         return if (best >= 0) best else null
     }
 
+    /** Words many websites share ("booking", "online", "login"): a match on one of these alone proves nothing. */
+    private val GENERAL = setOf(
+        "booking", "bookings", "ticket", "tickets", "online", "website", "web", "site", "portal", "page",
+        "login", "signin", "account", "download", "downloads", "payment", "payments", "pay", "apply",
+        "application", "registration", "register", "result", "results", "status", "form", "forms",
+        "detail", "details", "information", "info", "contact", "offer", "offers", "price", "prices",
+        "rate", "rates", "timing", "timings", "schedule", "news", "update", "updates", "help", "support",
+        "service", "services", "check", "view", "list", "home", "india", "kerala",
+    )
+
     /**
      * Does the page we opened look like the one the query asked for? Needs most of the query's
-     * meaningful words (2 when there are 2+, 1 when there is one), or one word on an official
-     * government domain. "booking.com" for "Sabarimala online booking" does not pass.
+     * meaningful words (2 when there are 2+, 1 when there is one); or — with one word found —
+     * either the site's own address carries the query's name ("sabarimalaonline.org" for
+     * "Sabarimala online booking" — the real official booking site is a .org whose page never
+     * says the word "booking"), or it is an official government domain. A general word
+     * ("booking", "online", "login") in the address proves nothing: "booking.com" for
+     * "Sabarimala online booking" still does not pass.
      */
     fun matchesQuery(host: String, title: String, query: String): Boolean {
-        val text = "$host $title".lowercase()
+        val h = host.lowercase()
+        val text = "$h ${title.lowercase()}"
         val toks = tokens(query)
-        if (toks.isEmpty()) return OFFICIAL_TLD.containsMatchIn(host.lowercase())
-        val hits = toks.count { text.contains(it) }
-        if (hits >= minOf(2, toks.size)) return true
-        return hits >= 1 && OFFICIAL_TLD.containsMatchIn(host.lowercase())
+        if (toks.isEmpty()) return OFFICIAL_TLD.containsMatchIn(h)
+        val hit = toks.filter { text.contains(it) }
+        if (hit.size >= minOf(2, toks.size)) return true
+        if (hit.isEmpty()) return false
+        if (hit.any { it.length >= 4 && it !in GENERAL && h.contains(it) }) return true
+        return OFFICIAL_TLD.containsMatchIn(h)
     }
 
     private val URL_IN_TEXT = Regex("""(?:https?://)?(?:[a-z0-9-]+\.)+(?:gov\.in|nic\.in|co\.in|org\.in|ac\.in|edu\.in|com|in|org|net|gov|io|co|info|nic)(?:/[^\s"<>]*)?""")
@@ -166,6 +226,20 @@ object ChromeRules {
         if (t.length !in 2..48) return false
         if (NOT_LOGIN.containsMatchIn(t)) return false
         return LOGIN.containsMatchIn(t)
+    }
+
+    private val LOGIN_URL = Regex("""(^|[/#?&=_.-])(log-?in|sign-?in|signin|sign_in)([/?#&_.-]|$)""", RegexOption.IGNORE_CASE)
+    private val NOT_LOGIN_URL = Regex("""forgot|reset|register|sign-?up|help|log-?out|sign-?out""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Does this link address lead to a login page? Chrome puts a link's real address in the
+     * node's accessibility extras, so "…/#/login" or "/signin" is found even when the label
+     * is just "Click here". Never for password-help, register or sign-out links.
+     */
+    fun loginUrl(url: String): Boolean {
+        val t = unwrapUrl(url).lowercase()
+        if (t.isBlank() || NOT_LOGIN_URL.containsMatchIn(t)) return false
+        return LOGIN_URL.containsMatchIn(t)
     }
 
     /** Is this field a password box? */

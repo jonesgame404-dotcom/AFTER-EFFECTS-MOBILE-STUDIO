@@ -6,6 +6,14 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '2.2.1',
+    items: [
+      ['“Open Chrome and search Sabarimala online booking website and login” now works', 'v2.2.0 turned the real official booking site (sabarimalaonline.org) away because its page never says the word “booking”, then opened a government information page that has no login at all. The official site is now recognised by its own address, ranked first, and its login page is opened.'],
+      ['Skips a result that has no login', 'If a search result is an information page without any login, Ultron goes back to Google and tries the next result instead of stopping. A result that opens another app (like a Play Store listing) is skipped the same way.'],
+      ['Reads each result’s real link address', 'Chrome tells us where a link really goes, so the official site is picked by its domain — and a link written “Click here” is still followed to the login page when its address says /login.'],
+    ],
+  },
+  {
     version: '2.2.0',
     items: [
       ['“Open Chrome and search … and login”', 'Say “Open Chrome and search Sabarimala online booking website and login” (English, Kannada, Hindi or a mix). Ultron opens Chrome itself, searches Google, opens the official site and finds its login page — and says honestly each thing it actually did.'],

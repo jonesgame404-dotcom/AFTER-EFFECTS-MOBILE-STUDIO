@@ -1090,6 +1090,7 @@ class PilotService : AccessibilityService() {
         settleBrowser()
         finishChromeFirstRun(chosen)
 
+        var loginPage: Screen? = null
         val direct = when {
             job.url.isNotBlank() -> job.url
             goal == "open" || goal == "login" -> ChromeRules.directUrl(query)
@@ -1135,7 +1136,8 @@ class PilotService : AccessibilityService() {
             var lastReason = ""
             var tried = 0
             val failedLabels = HashSet<String>()
-            while (tried++ < 3) {
+            val wantLogin = goal == "login" || goal == "search-login"
+            while (tried++ < 4) {
                 check()
                 val fresh = readBrowser()
                 if (onGoogle(fresh)) page = fresh
@@ -1146,24 +1148,47 @@ class PilotService : AccessibilityService() {
                 show("Opening ${ChromeRules.shortName(c.label)}…", listOf("STOP"))
                 if (!clickItem(c)) { lastReason = "the result didn't open"; continue }
                 val site = waitFor(20_000) { s -> onBrowser(s, chosen) && !idleLoading(s) && !onGoogle(s) && s.text.length > 40 }
-                if (site == null) { lastReason = "${ChromeRules.shortName(c.label)} didn't open"; break }
+                if (site == null) {
+                    // The tap opened another app (a Play Store or video result) or nothing at all:
+                    // come back to the results and try the next one.
+                    lastReason = "${ChromeRules.shortName(c.label)} didn't open"
+                    backToResults(q, chosen)
+                    continue
+                }
                 val serr = ChromeRules.pageError(site.text)
                 if (serr != null && serr != "captcha") {
                     lastReason = "${ChromeRules.shortName(c.label)} is unavailable right now"
-                    goBack(); settleBrowser()
+                    backToResults(q, chosen)
                     continue
                 }
-                host = ChromeRules.hostOf(addressOf(site))
+                val siteHost = ChromeRules.hostOf(addressOf(site))
                 val title = hereTitle(site)
-                if (ChromeRules.matchesQuery(host, title, q)) break
-                lastReason = "${ChromeRules.shortName(c.label)} didn't look like the official website"
+                if (!ChromeRules.matchesQuery(siteHost, title, q)) {
+                    lastReason = "${ChromeRules.shortName(c.label)} didn't look like the official website"
+                    backToResults(q, chosen)
+                    continue
+                }
+                host = siteHost
+                if (!wantLogin) break
+                // A login job needs a way in. An official site can be an information page with
+                // no login at all (a government portal): try the next result, not stop here.
+                val lp = findLogin(site)
+                if (loginVisible(lp)) { loginPage = lp; break }
+                if (ChromeRules.captcha(lp.text)) return needUser("The site has a robot check. Please complete it in $browser, then ask me again.")
+                if (ChromeRules.otp(lp.text)) return needUser("The site wants a one-time code. Please do that step in $browser yourself — I never read or type codes.")
+                val who = if (title.isBlank()) siteHost.ifEmpty { "the website" } else ChromeRules.shortName(title)
+                lastReason = "I couldn't find a login page on $who"
                 host = ""
-                goBack(); settleBrowser()
+                backToResults(q, chosen)
             }
-            if (host.isEmpty()) return fail("I couldn't open the official website for “$q”. ${lastReason.replaceFirstChar { it.uppercase() }}, so I stopped.")
+            if (host.isEmpty()) {
+                if (lastReason.startsWith("I couldn't find a login page"))
+                    return fail("${lastReason.replaceFirstChar { it.uppercase() }}. Please log in yourself in $browser.")
+                return fail("I couldn't open the official website for “$q”. ${lastReason.replaceFirstChar { it.uppercase() }}, so I stopped.")
+            }
         }
 
-        val here = readBrowser()
+        val here = loginPage ?: readBrowser()
         val host = ChromeRules.hostOf(addressOf(here))
         if (goal == "search") {
             emit("done")
@@ -1179,21 +1204,7 @@ class PilotService : AccessibilityService() {
         // goal == "login" or "search-login": find and open the login page.
         emit("opening-login")
         show("Opening the login page…", listOf("STOP"))
-        var page = here
-        if (ChromeRules.captcha(page.text)) return needUser("The site has a robot check. Please complete it in $browser, then ask me again.")
-        var tries = 0
-        while (tries++ < 4 && !loginVisible(page)) {
-            val link = page.items.firstOrNull { it.node.isClickable && !it.node.isPassword && ChromeRules.loginControl(it.label) }
-            if (link != null) {
-                clickItem(link)
-                settle(); settleBrowser()
-                page = waitFor(9_000) { s -> loginVisible(s) || ChromeRules.otp(s.text) || ChromeRules.captcha(s.text) || ChromeRules.pageError(s.text) != null } ?: readBrowser()
-                continue
-            }
-            act(PilotRules.Step("scroll", null, "down"), page)
-            settle(); settleBrowser()
-            page = readBrowser()
-        }
+        val page = if (loginVisible(here)) here else findLogin(here)
         if (ChromeRules.captcha(page.text)) return needUser("The site has a robot check. Please complete it in $browser, then ask me again.")
         if (ChromeRules.otp(page.text)) return needUser("The site wants a one-time code. Please do that step in $browser yourself — I never read or type codes.")
         if (!loginVisible(page)) return fail("I couldn't find a login page on ${ChromeRules.shortName(hereTitle(here))}. Please log in yourself in $browser.")
@@ -1214,7 +1225,23 @@ class PilotService : AccessibilityService() {
         check()
     }
 
-    private fun idleLoading(s: Screen): Boolean = loading(rootInActiveWindow)
+    /**
+     * Is Chrome's own loading bar still showing? Only Chrome's toolbar progress view counts:
+     * a web page's own spinner or progress element is not the browser loading.
+     */
+    private fun idleLoading(s: Screen): Boolean = chromeLoading(rootInActiveWindow)
+
+    private fun chromeLoading(n: AccessibilityNodeInfo?, depth: Int = 0): Boolean {
+        if (n == null || depth > 25 || !n.isVisibleToUser) return false
+        // Chrome's own toolbar progress view. A web page's spinner or <progress> element is a
+        // web node (Chrome marks those with chromeRole) and is not the browser loading.
+        if (!webNode(n)) {
+            val id = n.viewIdResourceName?.substringAfterLast('/') ?: ""
+            val cls = n.className?.toString().orEmpty()
+            if (id == "progress" || cls.contains("ToolbarProgressBar") || cls.contains("ClipDrawableProgressBar")) return true
+        }
+        return (0 until n.childCount).any { chromeLoading(n.getChild(it), depth + 1) }
+    }
 
     private fun onBrowser(s: Screen, b: Browser): Boolean =
         s.pkg == b.pkg || (s.pkg.isNotEmpty() && s.pkg != packageName && appName(s.pkg).equals(b.label, true) &&
@@ -1325,20 +1352,96 @@ class PilotService : AccessibilityService() {
 
     private fun resultsCandidates(s: Screen): List<Item> = visibleLinks(s)
 
-    /** Best-matching results first, by title words and domain hints. */
+    /** Best-matching results first, by title words and the link's real address when Chrome gives it. */
     private fun rankCandidates(s: Screen, query: String): List<Item> {
         val items = visibleLinks(s)
-        val scored = items.mapIndexed { i, it -> Triple(i, it, ChromeRules.score(it.label, "", query)) }
+        val scored = items.mapIndexed { i, it -> Triple(i, it, ChromeRules.score(it.label, targetUrl(it.node), query)) }
         val positive = scored.filter { it.third > 0 }.sortedWith(compareByDescending<Triple<Int, Item, Int>> { it.third }.thenBy { it.first }).map { it.second }
         return positive.ifEmpty { items }
     }
 
-    /** Any password box, or an email/mobile box with a sign-in button, is on the screen. */
+    /**
+     * The link's real address, when Chrome puts it in the node's accessibility extras
+     * ("AccessibilityNodeInfo.targetUrl"). Empty when it is not there.
+     */
+    private fun targetUrl(n: AccessibilityNodeInfo): String = try {
+        n.extras?.getCharSequence("AccessibilityNodeInfo.targetUrl")?.toString()?.trim().orEmpty()
+    } catch (_: Exception) { "" }
+
+    /**
+     * Chrome's own browser UI (address bar, tabs, menu, its "Sign in to Chrome" promo) mixed in
+     * with the page. Chrome marks every node of the website with its chromeRole extra; its own
+     * native views (toolbar, buttons) have none. Other browsers don't set the extra, so fall
+     * back to excluding Chrome's known view ids there.
+     */
+    private fun webNode(n: AccessibilityNodeInfo): Boolean = try {
+        n.extras?.getCharSequence("AccessibilityNodeInfo.chromeRole") != null
+    } catch (_: Exception) { false }
+
+    private val CHROME_UI = Regex(
+        """url_bar|location_bar|toolbar|signin_button|signin_text_button|avatar_button|tab_switcher|new_tab|menu_button|home_button""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun pageItems(s: Screen): List<Item> {
+        val web = s.items.filter { webNode(it.node) }
+        if (web.isNotEmpty()) return web
+        return s.items.filter { !CHROME_UI.containsMatchIn(codeName(it.node)) }
+    }
+
+    /**
+     * Page text without the labels of Chrome's own controls, so "sign in" on Chrome's toolbar
+     * is never read as the website's login button. Plain (non-clickable) text nodes are kept:
+     * a form label like "Password" is usually one of those.
+     */
+    private fun pageText(s: Screen): String {
+        val items = pageItems(s).joinToString("\n") { it.label }
+        val plain = s.text.lines().filter { it.startsWith("text \"") }.joinToString("\n")
+        return (items + "\n" + plain).take(9000)
+    }
+
+    /** Any password box, or an email/mobile box with a sign-in button, on the website's own page. */
     private fun loginVisible(s: Screen): Boolean {
-        val fields = s.items.filter { it.node.isEditable }
+        val items = pageItems(s)
+        val fields = items.filter { it.node.isEditable }
         return fields.any { ChromeRules.passwordField(it.label, codeName(it.node), it.node.isPassword) } ||
-            (fields.any { ChromeRules.usernameField(it.label, codeName(it.node)) } && s.items.any { ChromeRules.submitControl(it.label) }) ||
-            (Regex("\\b(password|passcode)\\b", RegexOption.IGNORE_CASE).containsMatchIn(s.text) && fields.isNotEmpty())
+            (fields.any { ChromeRules.usernameField(it.label, codeName(it.node)) } && items.any { ChromeRules.submitControl(it.label) }) ||
+            (Regex("\\b(password|passcode)\\b", RegexOption.IGNORE_CASE).containsMatchIn(pageText(s)) && fields.isNotEmpty())
+    }
+
+    /**
+     * From a website's first page, finds and opens its login page: taps a sign-in control (by
+     * its words or its link address), and scrolls the page looking for one. Returns the screen
+     * it ends on (the login page when one was found: see loginVisible).
+     */
+    private fun findLogin(start: Screen): Screen {
+        var page = start
+        var tries = 0
+        while (tries++ < 3 && !loginVisible(page)) {
+            if (ChromeRules.captcha(page.text) || ChromeRules.otp(page.text)) return page
+            val link = pageItems(page).firstOrNull { it.node.isClickable && !it.node.isPassword &&
+                (ChromeRules.loginControl(it.label) || ChromeRules.loginUrl(targetUrl(it.node))) }
+            if (link != null) {
+                clickItem(link)
+                settle(); settleBrowser()
+                page = waitFor(9_000) { s -> loginVisible(s) || ChromeRules.otp(s.text) || ChromeRules.captcha(s.text) || ChromeRules.pageError(s.text) != null } ?: readBrowser()
+                continue
+            }
+            act(PilotRules.Step("scroll", null, "down"), page)
+            settle(); settleBrowser()
+            page = readBrowser()
+        }
+        return page
+    }
+
+    /** Goes back to the Google results page after a result didn't work out. */
+    private fun backToResults(q: String, b: Browser) {
+        repeat(3) {
+            if (onGoogle(readBrowser())) return
+            goBack(); settleBrowser()
+        }
+        // Something else is in front (another app): open the results again.
+        if (!onGoogle(readBrowser())) { navigate(ChromeRules.searchUrl(q), b); settleBrowser() }
     }
 
     private fun clickLabel(s: Screen, ok: (String) -> Boolean): Boolean =
