@@ -193,6 +193,8 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                val browser = (bridge.plugin("airbrowser") as? com.personalai.assistant.plugins.BrowserPlugin)
+                if (browser?.handleBack() == true) return
                 if (bridge.onBackPressed()) return
                 if (webView.canGoBack()) {
                     webView.goBack()
@@ -208,10 +210,23 @@ class MainActivity : ComponentActivity() {
         // memory, diagnostics and voice fine-tuning the original code did not have.
         val registry = com.personalai.assistant.plugins.ExtendedPlugins(this)
         for ((name, plugin) in registry.all()) bridge.register(name, plugin)
+        // On-screen browser controls (Stop / Pause) reach the task runner in the page.
+        com.personalai.assistant.plugins.BrowserBus.sink = { event ->
+            webView.post {
+                webView.evaluateJavascript(
+                    "window.__airBrowserEvent && window.__airBrowserEvent(${org.json.JSONObject.quote(event)})", null
+                )
+            }
+        }
     }
 
     @Deprecated("Activity result API would replace this; kept for the file chooser")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode == 4713) {
+            val browser = bridge.plugin("airbrowser") as? com.personalai.assistant.plugins.BrowserPlugin
+            browser?.onPickResult(if (resultCode == RESULT_OK) data?.data else null)
+            return
+        }
         if (requestCode == REQ_FILE) {
             val cb = fileCallback
             fileCallback = null

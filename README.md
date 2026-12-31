@@ -1,6 +1,6 @@
 > **My Personal AI Assistant** — this repository is a fork of [Open Ultron](https://github.com/codeWithNitish01/OpenUltron) (Apache-2.0, by Nitish).
 > It builds **My Personal AI Assistant** (`android-app/`, `com.personalai.assistant`): the same assistant with a holographic female look (ARIA),
-> phone control, reminders and routines, encrypted memory, privacy and diagnostics screens, file search, a gallery photo picker, Kannada and a female voice by default.
+> phone control, reminders and routines, encrypted memory, privacy and diagnostics screens, file search, a gallery photo picker, an AI web browser that logs in and finishes website tasks for you, Kannada and a female voice by default.
 > See [`android-app/README.md`](android-app/README.md) for the Android project and [`NOTICE`](NOTICE) for what changed. The text below describes the original project.
 
 <div align="center">
@@ -118,6 +118,7 @@ You can use either one alone. If you have both, [link them](#pc-and-phone-togeth
 - **Camera.** Translate a menu, ask what something is, or count calories, with the back camera, the front one, or both at once.
 - **Weather, news and web search**, with no PC needed.
 - **Memory.** *"Remember that I park on level 3."* It stays on the phone. Passwords, codes and card numbers are never kept.
+- **Websites, done for you.** *"Open github.com and log in"*, *"find my latest booking on makemytrip.com"*, *"download the PDF"*. It opens a real browser, plans the steps and reports back. Logins are encrypted on the phone and never sent to the AI; paying, buying, submitting, deleting or publishing always stops for your yes, and CAPTCHA, one-time codes and two-step checks are never bypassed.
 - **Three ways to think.** Your PC's brain, free keys from OpenRouter, NVIDIA or Google, or Google's Gemma on the phone itself (2.5 GB, once), which is private and works in airplane mode.
 - **No surprise bills.** Claude and OpenAI keys work too, but only after you switch one on and accept the cost warning.
 - **Keys stay safe.** They're encrypted with the Android Keystore and left out of backups.

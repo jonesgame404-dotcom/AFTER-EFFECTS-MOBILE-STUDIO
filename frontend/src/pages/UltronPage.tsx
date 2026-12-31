@@ -33,6 +33,8 @@ import { parseCommand, runCommand } from '../lib/commands';
 import { dropReply, noticeCommand, replyWaits } from '../lib/notices';
 import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
+import { browserTaskLine, parseBrowserIntent } from '../lib/browserCommand';
+import { onBrowserTaskSpeech, startBrowserTask } from '../lib/webtasks';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
@@ -1199,6 +1201,19 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
+      // A website task ("open github.com and log in", "find my booking and tell me the dates"):
+      // the app runs the real browser and reports back when it is done. On the phone only;
+      // on the PC the brain drives the PC's own browser.
+      const webTask = onNativePhone() && !noticed && !task && !newLook && !routine ? parseBrowserIntent(text) : null;
+      if (webTask) {
+        say({ role: 'ultron', text: browserTaskLine(webTask) });
+        go('speaking');
+        await playBrowser(browserTaskLine(webTask), runId);
+        if (runId !== runIdRef.current) return;
+        void startBrowserTask(webTask.request, webTask.site);
+        abortRef.current = null;
+        return resume();
+      }
       if (onPhone() && flyingRef.current) {
         const said = await fly(text, loadLink(), abort.signal);
         if (runId !== runIdRef.current) return;
@@ -1520,6 +1535,10 @@ export function UltronPage() {
     },
     [go, playBrowser, playKokoro, resume, say],
   );
+
+  // The browser task agent talks through here: progress questions, results, errors.
+  // Each line shows in the chat and is spoken, so you can look away while it works.
+  useEffect(() => onBrowserTaskSpeech((line) => void announce(line)), [announce]);
 
   // Reminders and the morning brief. While this page is listening it speaks
   // them and the background desktop app keeps its mic off (no double answers).

@@ -13,8 +13,8 @@ android {
         applicationId = "com.personalai.assistant"
         minSdk = 26
         targetSdk = 37
-        versionCode = 22
-        versionName = "2.0.2"
+        versionCode = 23
+        versionName = "2.1.0"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 

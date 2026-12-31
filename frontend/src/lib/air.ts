@@ -147,3 +147,97 @@ export type AirStatus = {
   tts: boolean;
 };
 export const airStatus = (): Promise<AirStatus> => air('diag|status');
+
+// ------------------------------------------------------------------ AI web browser (airbrowser)
+export type PageElement = {
+  id: number;
+  kind: 'link' | 'button' | 'text' | 'select' | 'check' | 'file' | 'other';
+  tag: string;
+  type: string;
+  label: string;
+  href?: string;
+  name?: string;
+  autocomplete?: string;
+  value?: string;
+  checked?: boolean;
+  options?: string[];
+};
+export type PageScan = { ok: boolean; url: string; title: string; error: string };
+export type LoginFields = {
+  password?: { id: string; autocomplete: string; name: string }[];
+  username?: { id: string; type: string; autocomplete: string; name: string }[];
+  hasPasswordForm?: boolean;
+  loginLinks?: number;
+};
+export type BrowserState = { url: string; title: string; loading: boolean; error: string; paused: boolean };
+export type BrowserAction = { ok: boolean; url?: string; title?: string; loading?: boolean; error?: string };
+
+export const browserOpen = (url: string, show = true): Promise<PageScan> => air('browser|open', { url, show });
+export const browserShow = (): Promise<void> => air('browser|show');
+export const browserClose = (): Promise<void> => air('browser|close');
+export const browserBack = (): Promise<{ ok: boolean }> => air('browser|back');
+export const browserState = (): Promise<BrowserState> => air('browser|state');
+export const browserStatus = (text: string): Promise<void> => air('browser|status', { text });
+export async function browserScan(): Promise<PageElement[]> {
+  const r = await air<{ elements?: PageElement[] }>('browser|scan');
+  return r?.elements ?? [];
+}
+export async function browserText(): Promise<string> {
+  const r = await air<{ text?: string }>('browser|text');
+  return r?.text ?? '';
+}
+export async function browserLoginFields(): Promise<LoginFields> {
+  const r = await air<{ fields?: LoginFields }>('browser|loginFields');
+  return r?.fields ?? {};
+}
+export async function browserScreenshot(): Promise<string> {
+  const r = await air<{ image?: string }>('browser|screenshot');
+  return r?.image ?? '';
+}
+export async function browserCookies(): Promise<string> {
+  const r = await air<{ cookies?: string }>('browser|cookies');
+  return r?.cookies ?? '';
+}
+export const browserClick = (id: number): Promise<BrowserAction> => air('browser|click', { id });
+export const browserClickLogin = (): Promise<BrowserAction> => air('browser|clickLogin');
+export const browserType = (id: number, text: string, enter = false): Promise<BrowserAction> => air('browser|type', { id, text, enter });
+export async function browserFind(text: string, kind = ''): Promise<PageElement[]> {
+  const r = await air<{ matches?: PageElement[] }>('browser|find', { text, kind });
+  return r?.matches ?? [];
+}
+export const browserScroll = (px?: number): Promise<{ y: number }> => air('browser|scroll', { px: px ?? 0 });
+export const browserSelect = (id: number, option: string): Promise<{ ok: boolean; result: string }> =>
+  air('browser|select', { id, option });
+export const browserUpload = (id: number, path: string): Promise<{ ok: boolean; note: string }> =>
+  air('browser|upload', { id, path });
+export const browserPickFile = (mime = '*/*'): Promise<{ path: string; name: string }> =>
+  air('browser|pickFile', { mime });
+export async function browserDownloads(): Promise<{ path: string; name: string }[]> {
+  const r = await air<{ files?: { path: string; name: string }[] }>('browser|downloads');
+  return r?.files ?? [];
+}
+// Credentials vault: usernames and approval only cross to JavaScript; passwords stay native.
+export type SavedAccount = { username: string; hasPassword: boolean };
+export async function browserSaved(url: string): Promise<{ accounts: SavedAccount[]; approved: boolean; host: string }> {
+  const r = await air<{ accounts?: SavedAccount[]; approved?: boolean; host?: string }>('browser|saved', { url });
+  return { accounts: r?.accounts ?? [], approved: !!r?.approved, host: r?.host ?? '' };
+}
+export const browserApprove = (url: string): Promise<{ approved: boolean; host: string }> => air('browser|approve', { url });
+export const browserUnapprove = (url: string): Promise<void> => air('browser|unapprove', { url });
+export const browserSaveLogin = (url: string, username: string, password: string): Promise<{ saved: boolean }> =>
+  air('browser|save', { url, username, password });
+export const browserForgetLogin = (url: string, username = ''): Promise<void> => air('browser|forget', { url, username });
+export const browserClearVault = (): Promise<void> => air('browser|clearVault');
+export type AutofillResult = {
+  usernameFilled: boolean;
+  passwordFilled: boolean;
+  username: string;
+  submitted?: boolean;
+  url: string;
+  title: string;
+  loading: boolean;
+};
+export const browserAutofill = (url = '', submit = true): Promise<AutofillResult> =>
+  air('browser|autofill', { url, submit });
+export const browserSignout = (url = ''): Promise<{ ok: boolean; clickedControl: boolean; url: string }> =>
+  air('browser|signout', { url });

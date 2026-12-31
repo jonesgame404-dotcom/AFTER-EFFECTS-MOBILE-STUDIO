@@ -17,5 +17,7 @@ class ExtendedPlugins(private val activity: Activity) {
         "airfiles" to FilesPlugin(activity),
         "airmemory" to MemoryPlugin(activity),
         "airdiag" to DiagnosticsPlugin(activity),
+        // AI web browser & website automation (real Chromium WebView + encrypted login vault)
+        "airbrowser" to BrowserPlugin(activity),
     )
 }

@@ -83,6 +83,9 @@ class PluginBridge(private val activity: Activity) : PluginHost {
 
     fun isRegistered(name: String): Boolean = plugins.containsKey(name)
 
+    /** The live plugin instance registered under a name, if any. */
+    fun plugin(name: String): Plugin? = plugins[name]
+
     // ------------------------------------------------------- JS entry points
 
     /** Called from JS: `AndroidBridge.invoke(requestId, cmd, argsJson)`. */

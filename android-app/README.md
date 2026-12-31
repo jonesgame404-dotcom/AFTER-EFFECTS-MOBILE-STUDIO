@@ -23,7 +23,7 @@ release/MyPersonalAIAssistant-debug.apk
 | `app/src/main/java/app/tauri/` | A small Tauri-compatible plugin runtime (`Plugin`, `Invoke`, `JSObject`, `Channel`, annotations, permission state) so the original plugins compile without Tauri. |
 | `app/src/main/java/com/personalai/assistant/bridge/PluginBridge.kt` | The JavaScript bridge: routes `plugin:<name>|<command>` calls from the HUD to the plugin methods and resolves results back. |
 | `app/src/main/java/com/personalai/assistant/MainActivity.kt` | The single screen: a WebView loading `assets/www/index.html` via `WebViewAssetLoader` from a secure origin, plus camera/mic/file-chooser permission handling. |
-| `app/src/main/java/com/personalai/assistant/plugins/` | New plugins: `airdevice` (device info, apps, settings pages, flashlight, dialer, SMS composer), `airmedia` (volume/media keys), `airreminder` (AlarmManager reminders), `airfiles` (photos/videos), `airmemory` (Android Keystore AES-GCM store), `airdiag` (permission/diagnostics status). |
+| `app/src/main/java/com/personalai/assistant/plugins/` | New plugins: `airdevice` (device info, apps, settings pages, flashlight, dialer, SMS composer), `airmedia` (volume/media keys), `airreminder` (AlarmManager reminders), `airfiles` (photos/videos), `airmemory` (Android Keystore AES-GCM store), `airdiag` (permission/diagnostics status), `airbrowser` (the AI web browser: a real visible Chromium WebView driven step by step, encrypted website logins, downloads, uploads and screenshots). |
 | `app/src/main/java/com/personalai/assistant/reminders/` | Reminder storage (no-backup) and scheduling/receivers that survive reboot. |
 | `frontend/public/tauri-shim.js` | The Tauri IPC shim loaded by the HUD (no-op outside the Android app). |
 | `frontend/public/holo/index.html` | The holographic female assistant (ARIA): a procedural WebGL bust with lip-sync, expressions and idle/listening/thinking/speaking states. No external assets or network. |
@@ -55,6 +55,13 @@ Node 22+.
 - Microphone and camera are requested when first used; Pilot and notification access
   only when you enable them in Android Settings.
 - No hidden monitoring, no background listeners beyond reminders, no analytics.
+- The AI web browser (`airbrowser`, `browser/`): a real visible Chromium WebView on top of the
+  HUD, with its own cookies and page scripts. Passwords live in Android Keystore AES‑256‑GCM
+  storage (`WebVault`, no backup) and are typed into login forms by native code — they are
+  never sent to JavaScript, the AI, the task history or logs. Every site must be approved by
+  you before it is logged in to. Paying, buying, submitting an official application, deleting
+  an account and publishing anything always stop for your explicit yes, and CAPTCHA, one-time
+  codes and two-step checks are never bypassed.
 - AI keys are stored via the original Open Ultron vault (`ultron_vault`); personal
   memory can be kept in Android Keystore AES-256-GCM storage (`airmemory`) and cleared
   by you.

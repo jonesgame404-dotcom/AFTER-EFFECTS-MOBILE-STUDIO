@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '2.1.0',
+    items: [
+      ['Talks to websites for you', 'Say “open github.com and log in”, “find my latest booking on makemytrip.com” or “download the invoice from example.com”. The app opens a real browser, plans the steps, does them and tells you when it is finished.'],
+      ['Logins kept encrypted on this phone', 'Websites need your permission once before I log in to them. Passwords stay in Android Keystore storage and are never shown to the AI or saved in chat.'],
+      ['Stops for you before anything important', 'Paying, buying, submitting an official application, deleting an account and publishing something always wait for your clear yes. CAPTCHA, one-time codes and two-step checks are never bypassed.'],
+      ['Browser tasks you can watch', 'Settings → Web browser shows the live task, every step it took, pause, resume and stop, and the history of finished, failed and stopped tasks.'],
+    ],
+  },
+  {
     version: '2.0.2',
     items: [
       ['Gemma on mobile data', 'The 2.5 GB Gemma download no longer waits for Wi‑Fi. On mobile data Ultron asks first, and you can still choose to wait for Wi‑Fi.'],
