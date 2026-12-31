@@ -1,6 +1,6 @@
-run: 52908213114  commit: 1e18695bf0e14778cedcfcd8468ffaf0d76abaa7  at: 2026-12-31T05:26:27Z
+run: 52940799454  commit: 3af08b99b7e82a4b8180ce9f141c793e9a6e33a9  at: 2026-12-31T09:38:58Z
 gradle outcome: success
-APK: -rw-r--r-- 1 runner runner 70935117 Dec 31 05:26 release/MyPersonalAIAssistant-debug.apk
-sha256: ac4474b9d8ba104122d4d695d247e2819945cbf3f5dd8517d9f35d5ff8569ff3
-release: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/tag/android-v2.2.0
-asset: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/download/android-v2.2.0/MyPersonalAIAssistant-v2.2.0.apk
+APK: -rw-r--r-- 1 runner runner 70935481 Dec 31 09:38 release/MyPersonalAIAssistant-debug.apk
+sha256: 64133e64a8358355cd8f143ad8740d4eca5d2c4f8e5432c114eedd2c0e7b0e1c
+release: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/tag/android-v2.2.1
+asset: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/download/android-v2.2.1/MyPersonalAIAssistant-v2.2.1.apk
