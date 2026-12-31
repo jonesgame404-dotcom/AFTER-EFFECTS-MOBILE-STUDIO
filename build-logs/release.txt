@@ -1,2 +1,2 @@
-release: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/tag/android-v2.1.0
-asset: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/download/android-v2.1.0/MyPersonalAIAssistant-v2.1.0.apk
+release: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/tag/android-v2.2.0
+asset: https://github.com/jonesgame404-dotcom/AFTER-EFFECTS-MOBILE-STUDIO/releases/download/android-v2.2.0/MyPersonalAIAssistant-v2.2.0.apk
