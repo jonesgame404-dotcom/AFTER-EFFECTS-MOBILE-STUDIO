@@ -34,6 +34,8 @@ import { dropReply, noticeCommand, replyWaits } from '../lib/notices';
 import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
 import { browserTaskLine, parseBrowserIntent } from '../lib/browserCommand';
+import { bindChromeEvents, chromeIntent, chromeOpeningLine, chromeStageIdle, onChromeStage } from '../lib/chromeCommand';
+import { runChrome } from '../lib/chromeRun';
 import { onBrowserTaskSpeech, startBrowserTask } from '../lib/webtasks';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
@@ -1183,6 +1185,26 @@ export function UltronPage() {
       }
       const newLook = onNativePhone() && !task && !noticed ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
+      // Chrome jobs ("Open Chrome and search X and login") come before routines and parseCommand:
+      // otherwise "open <app>" would launch Chrome and drop the search and login part.
+      const chromeJob = onNativePhone() && !task && !newLook && !noticed ? chromeIntent(text) : null;
+      if (chromeJob) {
+        chromeStageIdle();
+        bindChromeEvents();
+        const opening = chromeOpeningLine(chromeJob);
+        say({ role: 'ultron', text: opening });
+        go('speaking');
+        await playBrowser(opening, runId);
+        if (runId !== runIdRef.current) return;
+        const done = await runChrome(chromeJob, abort.signal);
+        if (runId !== runIdRef.current) return;
+        say({ role: 'ultron', text: done.said });
+        go('speaking');
+        await playBrowser(done.said, runId);
+        if (runId !== runIdRef.current) return;
+        abortRef.current = null;
+        return resume();
+      }
       const routine = onNativePhone() && !task && !newLook && !noticed ? await routineCommand(text, () => runId === runIdRef.current) : null;
       const command = onNativePhone() && !task && !newLook && !noticed && !routine ? parseCommand(text, isSynced()) : null;
       const did =
@@ -1539,6 +1561,10 @@ export function UltronPage() {
   // The browser task agent talks through here: progress questions, results, errors.
   // Each line shows in the chat and is spoken, so you can look away while it works.
   useEffect(() => onBrowserTaskSpeech((line) => void announce(line)), [announce]);
+  // Chrome job states from the native side: each real step is shown in the chat as it happens.
+  // The final outcome is spoken once by the job itself, and announce() would bump runIdRef and
+  // cut the running job off, so progress lines are log-only here.
+  useEffect(() => onChromeStage((_stage, line) => { if (line) say({ role: 'system', text: line }); }), [say]);
 
   // Reminders and the morning brief. While this page is listening it speaks
   // them and the background desktop app keeps its mic off (no double answers).

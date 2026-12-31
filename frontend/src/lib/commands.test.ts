@@ -97,3 +97,22 @@ it('reads a dot between the hour and the minutes as a colon', () => {
   expect(parseCommand('remind me at 5.30 pm to stretch', false, NOW)).toEqual({ action: 'remindat', hour: 17, minute: 30, text: 'stretch' });
   expect(parseCommand('set alarm at 5 p.m.', false, NOW)).toEqual({ action: 'alarm', hour: 17, minute: 0, text: '' });
 });
+
+it('works out maths offline, without the AI', async () => {
+  expect(parseCommand('calculate 12 times 7', false, NOW)).toEqual({ action: 'calc', text: '12 times 7' });
+  expect(parseCommand('what is 5% of 200', false, NOW)).toEqual({ action: 'calc', text: '5% of 200' });
+  expect(parseCommand("what's 3 plus 4", false, NOW)).toEqual({ action: 'calc', text: '3 plus 4' });
+  expect(parseCommand('15% of 240 equals', false, NOW)).toEqual({ action: 'calc', text: '15% of 240' });
+  expect(await runCommand({ action: 'calc', text: '12 times 7' })).toBe('84.');
+  expect(await runCommand({ action: 'calc', text: '15 percent of 240' })).toBe('36.');
+  expect(await runCommand({ action: 'calc', text: '(2+3)*4' })).toBe('20.');
+  expect(await runCommand({ action: 'calc', text: '2^10' })).toBe('1024.');
+  expect(await runCommand({ action: 'calc', text: '10 divided by 4' })).toBe('2.5.');
+  // Not maths: questions for the AI.
+  expect(parseCommand('what is the capital of France', false, NOW)).toBeNull();
+  expect(parseCommand('what is the weather in Pune', false, NOW)).toBeNull();
+  expect(parseCommand('what is my name', false, NOW)).toBeNull();
+  expect(await runCommand({ action: 'calc', text: 'hello world' })).toBeNull();
+  // No code is evaluated.
+  expect(await runCommand({ action: 'calc', text: 'process.exit(1)' })).toBeNull();
+});

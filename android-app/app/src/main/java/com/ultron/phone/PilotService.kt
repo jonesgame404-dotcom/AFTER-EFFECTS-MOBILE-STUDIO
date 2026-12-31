@@ -999,6 +999,371 @@ class PilotService : AccessibilityService() {
         bar = null
     }
 
+    // ------------------------------------------------------- Chrome search & login (v2.2.0)
+
+    /** A browser that can be opened: its package, its label, and whether it is Chrome itself. */
+    class Browser(val pkg: String, val label: String, val chrome: Boolean)
+
+    /** Which browsers this phone has, Chrome first (installed and enabled only). */
+    fun browsers(): List<Browser> {
+        val pm = packageManager
+        val out = ArrayList<Browser>()
+        val seen = HashSet<String>()
+        fun enabled(pkg: String) = try { pm.getApplicationInfo(pkg, 0).enabled } catch (_: Exception) { false }
+        fun launchable(pkg: String) = try { pm.getLaunchIntentForPackage(pkg) != null } catch (_: Exception) { false }
+        for (pkg in ChromeRules.CHROME) {
+            if (!enabled(pkg) || !launchable(pkg)) continue
+            if (seen.add(pkg)) out.add(Browser(pkg, appName(pkg), true))
+        }
+        // No known Chrome package: any browser that can open a web page.
+        if (out.isEmpty()) {
+            try {
+                pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")), 0).forEach { ri ->
+                    val pkg = ri.activityInfo.packageName
+                    val name = (ri.loadLabel(pm).toString() + " " + pkg).lowercase()
+                    if (pkg != packageName && enabled(pkg) && seen.add(pkg) &&
+                        Regex("chrome|chromium|browser|firefox|edge|brave|opera|samsung|internet|duckduckgo").containsMatchIn(name))
+                        out.add(Browser(pkg, ri.loadLabel(pm).toString(), Regex("chrome|chromium").containsMatchIn(name)))
+                }
+            } catch (_: Exception) { }
+        }
+        for (pkg in ChromeRules.OTHERS) {
+            if (!enabled(pkg) || !launchable(pkg)) continue
+            if (seen.add(pkg)) out.add(Browser(pkg, appName(pkg), false))
+        }
+        return out.sortedByDescending { it.chrome }
+    }
+
+    /** Why a named Chrome package cannot be used, in plain words. */
+    fun whyNoChrome(): String {
+        val pm = packageManager
+        val info = ChromeRules.CHROME.firstNotNullOfOrNull { pkg -> try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { null } }
+            ?: return "Chrome isn't installed on this phone."
+        val launchable = ChromeRules.CHROME.any { try { pm.getLaunchIntentForPackage(it) != null } catch (_: Exception) { false } }
+        return when {
+            !info.enabled && !launchable -> "Chrome is disabled on this phone. Turn it on in Android's Settings, Apps, then try again."
+            !launchable -> "Chrome can't be opened on this phone."
+            else -> "Chrome isn't available right now."
+        }
+    }
+
+    /**
+     * Runs a Chrome job (search, open, or search-and-login) with no AI: every step is our own rule
+     * on the real Chrome screen. Emits real progress states and returns what to say when it ends.
+     * It never reads codes or passwords and stops for CAPTCHA and one-time codes.
+     */
+    fun chrome(job: ChromeJob): String {
+        if (!claim()) return "I'm already doing something. Press STOP first."
+        val said = try { chromeRun(job) } catch (e: Stopped) {
+            ChromeBus.emit(if (stopped.isNotEmpty()) "stopped" else "failed")
+            e.message ?: "I stopped."
+        } catch (_: Exception) {
+            ChromeBus.emit("failed")
+            "Chrome automation hit a problem, so I stopped."
+        }
+        return finish(said)
+    }
+
+    private fun emit(state: String) = ChromeBus.emit(state)
+    private fun fail(msg: String): String { emit("failed"); return msg }
+    private fun needUser(msg: String): String { emit("otp-required"); return msg }
+
+    private fun chromeRun(job: ChromeJob): String {
+        val goal = job.goal.ifEmpty { "search" }
+        val query = job.query.trim()
+        val wanted = job.pkg.trim()
+        val list = browsers()
+        val chosen = if (wanted.isNotEmpty()) list.firstOrNull { it.pkg == wanted } else list.firstOrNull()
+        if (chosen == null) {
+            emit("failed")
+            return if (wanted.isNotEmpty() && wanted in ChromeRules.CHROME) whyNoChrome()
+            else "No browser is installed on this phone, so I can't open websites."
+        }
+        val browser = chosen.label
+        emit("opening-chrome")
+        show("Opening $browser…", listOf("STOP"))
+        drawn()
+        val launchIntent = packageManager.getLaunchIntentForPackage(chosen.pkg)
+            ?: return fail("I couldn't open $browser on this phone.")
+        if (!launch(launchIntent)) return fail("I couldn't open $browser on this phone.")
+        settle()
+        settleBrowser()
+        finishChromeFirstRun(chosen)
+
+        val direct = when {
+            job.url.isNotBlank() -> job.url
+            goal == "open" || goal == "login" -> ChromeRules.directUrl(query)
+            else -> ""
+        }
+        if (direct.isNotBlank()) {
+            emit("waiting")
+            show("Waiting for ${ChromeRules.hostOf(direct)}…", listOf("STOP"))
+            if (!navigate(direct, chosen)) return fail("$browser didn't open the page.")
+            val page = waitFor(20_000) { s -> onBrowser(s, chosen) && !idleLoading(s) && s.text.isNotBlank() }
+                ?: readBrowser()
+            if (!onBrowser(page, chosen)) return fail("$browser didn't open the page.")
+            val err = ChromeRules.pageError(page.text)
+            if (err != null) return fail(ChromeRules.pageErrorSaid(err, query.ifEmpty { direct }))
+            if (ChromeRules.captcha(page.text)) return needUser("The site has a robot check. Please complete it in $browser, then ask me again.")
+        } else {
+            val q = if (query.isNotBlank()) query else ChromeRules.directUrl(job.url)
+            if (q.isBlank()) return fail("Tell me what to search for.")
+            emit("searching")
+            show("Searching Google for “${q.take(36)}”…", listOf("STOP"))
+            if (!navigate(ChromeRules.searchUrl(q), chosen)) return fail("$browser didn't open the search.")
+            val found = waitFor(22_000) { s ->
+                onBrowser(s, chosen) && !idleLoading(s) &&
+                    (resultsReady(s) || ChromeRules.pageError(s.text) != null || ChromeRules.captcha(s.text) || ChromeRules.firstRun(s.text))
+            }
+            var page = found ?: readBrowser()
+            if (!onBrowser(page, chosen)) return fail("$browser didn't stay open.")
+            if (ChromeRules.firstRun(page.text)) { finishChromeFirstRun(chosen); settleBrowser(); page = readBrowser() }
+            val err = ChromeRules.pageError(page.text)
+            if (err != null) return fail(ChromeRules.pageErrorSaid(err, q))
+            if (ChromeRules.captcha(page.text)) return needUser(ChromeRules.pageErrorSaid("captcha", q))
+            // Google's consent wall (some regions): accept it once.
+            if (!resultsReady(page) && Regex("consent|before you continue|accept all|i agree", RegexOption.IGNORE_CASE).containsMatchIn(page.text)) {
+                if (clickLabel(page) { Regex("^(accept all|i agree|agree|accept)$", RegexOption.IGNORE_CASE).matches(it.trim()) }) {
+                    settle(); settleBrowser(); page = readBrowser()
+                }
+            }
+            if (!resultsReady(page) && resultsCandidates(page).isEmpty())
+                return fail("I couldn't read Google's results for “$q”. Google may be showing something unusual — please search once in $browser, then try again.")
+            // Pick the most likely official result; open it; check the address bar, and go back if wrong.
+            // The results are re-read for each attempt: links go stale when we come back.
+            var host = ""
+            var lastReason = ""
+            var tried = 0
+            val failedLabels = HashSet<String>()
+            while (tried++ < 3) {
+                check()
+                val fresh = readBrowser()
+                if (onGoogle(fresh)) page = fresh
+                val ranked = rankCandidates(page, q).filter { it.label !in failedLabels }
+                val c = ranked.firstOrNull() ?: break
+                failedLabels.add(c.label)
+                emit("finding-site")
+                show("Opening ${ChromeRules.shortName(c.label)}…", listOf("STOP"))
+                if (!clickItem(c)) { lastReason = "the result didn't open"; continue }
+                val site = waitFor(20_000) { s -> onBrowser(s, chosen) && !idleLoading(s) && !onGoogle(s) && s.text.length > 40 }
+                if (site == null) { lastReason = "${ChromeRules.shortName(c.label)} didn't open"; break }
+                val serr = ChromeRules.pageError(site.text)
+                if (serr != null && serr != "captcha") {
+                    lastReason = "${ChromeRules.shortName(c.label)} is unavailable right now"
+                    goBack(); settleBrowser()
+                    continue
+                }
+                host = ChromeRules.hostOf(addressOf(site))
+                val title = hereTitle(site)
+                if (ChromeRules.matchesQuery(host, title, q)) break
+                lastReason = "${ChromeRules.shortName(c.label)} didn't look like the official website"
+                host = ""
+                goBack(); settleBrowser()
+            }
+            if (host.isEmpty()) return fail("I couldn't open the official website for “$q”. ${lastReason.replaceFirstChar { it.uppercase() }}, so I stopped.")
+        }
+
+        val here = readBrowser()
+        val host = ChromeRules.hostOf(addressOf(here))
+        if (goal == "search") {
+            emit("done")
+            val top = visibleLinks(here).take(3).map { ChromeRules.shortName(it.label) }
+            return if (top.isEmpty()) "I searched Google for “$query” in $browser."
+            else "I searched Google for “$query” in $browser. The top results are ${top.joinToString(", ")}."
+        }
+        if (goal == "open") {
+            emit("done")
+            return "I opened ${host.ifEmpty { "the website" }} in $browser."
+        }
+
+        // goal == "login" or "search-login": find and open the login page.
+        emit("opening-login")
+        show("Opening the login page…", listOf("STOP"))
+        var page = here
+        if (ChromeRules.captcha(page.text)) return needUser("The site has a robot check. Please complete it in $browser, then ask me again.")
+        var tries = 0
+        while (tries++ < 4 && !loginVisible(page)) {
+            val link = page.items.firstOrNull { it.node.isClickable && !it.node.isPassword && ChromeRules.loginControl(it.label) }
+            if (link != null) {
+                clickItem(link)
+                settle(); settleBrowser()
+                page = waitFor(9_000) { s -> loginVisible(s) || ChromeRules.otp(s.text) || ChromeRules.captcha(s.text) || ChromeRules.pageError(s.text) != null } ?: readBrowser()
+                continue
+            }
+            act(PilotRules.Step("scroll", null, "down"), page)
+            settle(); settleBrowser()
+            page = readBrowser()
+        }
+        if (ChromeRules.captcha(page.text)) return needUser("The site has a robot check. Please complete it in $browser, then ask me again.")
+        if (ChromeRules.otp(page.text)) return needUser("The site wants a one-time code. Please do that step in $browser yourself — I never read or type codes.")
+        if (!loginVisible(page)) return fail("I couldn't find a login page on ${ChromeRules.shortName(hereTitle(here))}. Please log in yourself in $browser.")
+        emit("login-required")
+        val shown = ChromeRules.shortName(hereTitle(page))
+        val who = if (shown == "the website") ChromeRules.hostOf(addressOf(page)).ifEmpty { "the website" } else shown
+        return "I opened the login page on $who in $browser. Please type your email or mobile and your password yourself — I never type passwords or codes. Press STOP when you're done."
+
+    }
+
+    // -------------------------------------------------- Chrome job helpers (no AI)
+
+    /** Waits until Chrome's screen has been quiet for a moment (some pages load slowly). */
+    private fun settleBrowser() {
+        val t = SystemClock.uptimeMillis()
+        SystemClock.sleep(350)
+        while (SystemClock.uptimeMillis() - lastEvent < 450 && SystemClock.uptimeMillis() - t < 4_000) SystemClock.sleep(80)
+        check()
+    }
+
+    private fun idleLoading(s: Screen): Boolean = loading(rootInActiveWindow)
+
+    private fun onBrowser(s: Screen, b: Browser): Boolean =
+        s.pkg == b.pkg || (s.pkg.isNotEmpty() && s.pkg != packageName && appName(s.pkg).equals(b.label, true) &&
+            !Regex("launcher|systemui|ultron|personalai", RegexOption.IGNORE_CASE).containsMatchIn(s.pkg))
+
+    /** Waits while Chrome's first-run screen (welcome / sync) is up; the user finishes it once. */
+    private fun finishChromeFirstRun(b: Browser): Boolean {
+        val t = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - t < 20_000) {
+            val s = try { readBrowser() } catch (e: Stopped) { throw e } catch (_: Exception) { return false }
+            if (!ChromeRules.firstRun(s.text)) return false
+            emit("waiting")
+            show("${b.label} needs you to finish its first screen; then I'll carry on…", listOf("STOP"))
+            SystemClock.sleep(1_000)
+        }
+        emit("opening-chrome")
+        show("Opening ${b.label}…", listOf("STOP"))
+        return false
+    }
+
+    /** Opens a URL in the chosen browser: directly in Chrome, or through its address bar. */
+    private fun navigate(url: String, b: Browser): Boolean {
+        try {
+            val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setPackage(b.pkg)
+            startActivity(i)
+            SystemClock.sleep(900)
+            settle()
+            return true
+        } catch (_: Exception) { }
+        val page = readBrowser()
+        val bar = page.items.firstOrNull { codeName(it.node) == "url_bar" || Regex("search or type url|search google or type url|address bar", RegexOption.IGNORE_CASE).containsMatchIn(it.label + " " + codeName(it.node)) }
+        if (bar == null || !bar.node.isEditable) return false
+        if (!bar.node.refresh()) return false
+        writeRaw(bar, url)
+        SystemClock.sleep(350)
+        enterRaw()
+        settle(); settleBrowser()
+        return true
+    }
+
+    private fun goBackCmd() { try { performGlobalAction(GLOBAL_ACTION_BACK); SystemClock.sleep(650) } catch (_: Exception) { } }
+    private fun goBack() = goBackCmd()
+
+    private fun readBrowser(): Screen = read()
+
+    private fun waitFor(ms: Long, ok: (Screen) -> Boolean): Screen? {
+        val start = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - start < ms) {
+            check()
+            val s = try { readBrowser() } catch (e: Stopped) { throw e } catch (_: Exception) { SystemClock.sleep(450); continue }
+            if (ok(s)) return s
+            SystemClock.sleep(450)
+        }
+        return null
+    }
+
+    private fun ownText(n: AccessibilityNodeInfo?): String =
+        if (n == null) "" else try { n.refresh(); n.text?.toString().orEmpty().trim() } catch (_: Exception) { "" }
+
+    /** The address Chrome shows in its URL bar, as https://…, or "". */
+    private fun addressOf(s: Screen): String {
+        val bar = s.items.firstOrNull { codeName(it.node) == "url_bar" }
+        val raw = ownText(bar?.node).ifEmpty {
+            // Chrome also writes its address into its content description on the toolbar.
+            s.items.firstOrNull { codeName(it.node).contains("location_bar") }?.let { it.title.ifEmpty { it.label } }.orEmpty()
+        }.ifEmpty { ChromeRules.firstUrl(s.text) }.trim()
+        return when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.contains('.') && !raw.contains(" ") && raw.length > 3 -> "https://$raw"
+            else -> ChromeRules.firstUrl(raw)
+        }
+    }
+
+    /** The page's title on screen: Chrome shows it in a header node (the tab strip is not listed). */
+    private fun hereTitle(s: Screen): String =
+        s.items.firstOrNull { !it.node.isEditable && it.title.length in 4..140 }?.title.orEmpty()
+
+    private fun onGoogle(s: Screen): Boolean {
+        val host = ChromeRules.hostOf(addressOf(s))
+        if (host.contains("google.")) return true
+        return Regex("google\\.[a-z.]+/search|results? for|about [\\d,]+ results|people also ask", RegexOption.IGNORE_CASE).containsMatchIn(s.text)
+
+    }
+
+    private fun resultsReady(s: Screen): Boolean =
+        Regex("people also ask|web results|all images|about [\\d,]+ results|results? for|did you mean|images for|all news|all shopping", RegexOption.IGNORE_CASE).containsMatchIn(s.text) ||
+            visibleLinks(s).isNotEmpty()
+
+    private val NAV_LABELS = setOf(
+        "google", "images", "news", "videos", "shopping", "maps", "more", "tools", "settings", "sign in", "about",
+        "search", "clear", "lucky", "i'm feeling lucky", "all", "web", "short videos", "books", "flights", "finance",
+        "ai mode", "customise", "customize", "feedback", "privacy", "terms", "accept all", "reject all", "menu",
+        "back", "forward", "refresh", "reload", "home", "tabs", "tab switcher", "new tab", "close", "share", "bookmark",
+        "voice search", "search by voice", "lens", "google lens", "apps", "account", "update", "open", "see more",
+    )
+
+    /** Clickable, named result links on a Google results page (never Chrome's own controls). */
+    private fun visibleLinks(s: Screen): List<Item> = s.items.filter { it ->
+        if (it.node.isEditable || it.node.isPassword || !it.node.isClickable) return@filter false
+        val cn = codeName(it.node)
+        if (cn == "url_bar" || cn == "location_bar_google" || cn.contains("toolbar")) return@filter false
+        val l = it.label.trim()
+        if (l.length < 8) return@filter false
+        if (l.lowercase() in NAV_LABELS) return@filter false
+        if (Regex("^(https?://)?(www\\.)?google\\.[a-z.]+/?(search|webhp)?.*", RegexOption.IGNORE_CASE).matches(l)) return@filter false
+        true
+    }
+
+    private fun resultsCandidates(s: Screen): List<Item> = visibleLinks(s)
+
+    /** Best-matching results first, by title words and domain hints. */
+    private fun rankCandidates(s: Screen, query: String): List<Item> {
+        val items = visibleLinks(s)
+        val scored = items.mapIndexed { i, it -> Triple(i, it, ChromeRules.score(it.label, "", query)) }
+        val positive = scored.filter { it.third > 0 }.sortedWith(compareByDescending<Triple<Int, Item, Int>> { it.third }.thenBy { it.first }).map { it.second }
+        return positive.ifEmpty { items }
+    }
+
+    /** Any password box, or an email/mobile box with a sign-in button, is on the screen. */
+    private fun loginVisible(s: Screen): Boolean {
+        val fields = s.items.filter { it.node.isEditable }
+        return fields.any { ChromeRules.passwordField(it.label, codeName(it.node), it.node.isPassword) } ||
+            (fields.any { ChromeRules.usernameField(it.label, codeName(it.node)) } && s.items.any { ChromeRules.submitControl(it.label) }) ||
+            (Regex("\\b(password|passcode)\\b", RegexOption.IGNORE_CASE).containsMatchIn(s.text) && fields.isNotEmpty())
+    }
+
+    private fun clickLabel(s: Screen, ok: (String) -> Boolean): Boolean =
+        s.items.firstOrNull { it.node.isClickable && ok(it.label) }?.let { clickItem(it) } ?: false
+
+    /** Taps a link or control directly: opening a link is not a risky action (no Yes question). */
+    private fun clickItem(it: Item): Boolean {
+        val n = it.node
+        if (n.isPassword) return false
+        return try {
+            if (!n.refresh()) return false
+            push(n)
+        } catch (_: Exception) { false }
+    }
+
+    private fun writeRaw(item: Item, text: String) {
+        val n = item.node
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+    }
+
+    private fun enterRaw() {
+        findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    }
+
     companion object {
         const val ROUNDS = 25 // screens looked at per request
         private const val NO_APP = "no app called"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, AudioLines, BellRing, Brain, ChevronRight, CircleHelp, ExternalLink, Globe, Heart, KeyRound, MessageSquareText, Monitor, Palette, Smartphone, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, BellRing, Brain, ChevronRight, CircleHelp, ExternalLink, Globe, Heart, KeyRound, MessageSquareText, Monitor, Palette, Smartphone, Sparkles, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import { onNativePhone, onWebPhone, type PhoneLink } from '../lib/phone';
 import { PhoneVoicePicker } from './PhoneVoicePicker';
@@ -9,6 +9,7 @@ import { PhonePrivacy } from './PhonePrivacy';
 import { PhoneDiagnostics } from './PhoneDiagnostics';
 import { PhoneMemory } from './PhoneMemory';
 import { PhoneBrowser } from './PhoneBrowser';
+import { PhoneSkills, SKILLS_CSS } from './PhoneSkills';
 import { AIR_CSS } from './airCss';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
@@ -21,7 +22,7 @@ import { UpdateRow, type UpdateState } from './PhoneUpdate';
  * Settings on the phone, laid out like Android's own: a short menu with the current value under
  * each name, every topic on its own page, and "About and help" last. The PC keeps its drawer.
  */
-export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes' | 'phone' | 'reminders' | 'privacy' | 'diag' | 'memory' | 'browser';
+export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes' | 'phone' | 'reminders' | 'privacy' | 'diag' | 'memory' | 'browser' | 'skills';
 const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', help: 'about', notes: 'about' };
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
@@ -45,6 +46,7 @@ const TITLES: Record<SettingsPage, string> = {
   diag: 'Diagnostics',
   memory: 'Memory & history',
   browser: 'Web browser',
+  skills: 'Skills & tools',
 };
 const LANGS: Record<Settings['lang'], string> = {
   'en-IN': 'English (India)',
@@ -70,6 +72,7 @@ const HELP: [title: string, text: string, say?: string][] = [
   ['Show it something', 'Tap the camera, point it at a menu, a plant or a page, and ask.', 'Translate this'],
   ['Let it use your apps', 'Tap the crosshair and say the task. Pilot asks before it posts, sends, buys or deletes, and STOP ends it.', 'Open the calculator and work out 5 plus 4'],
   ['Do it on a website', 'It opens a real browser, logs in with your saved password after you allow the site, and asks before anything that pays, submits or deletes.', 'Open github.com and log in'],
+  ['Search Chrome and log in', 'Say it and it opens Chrome itself, searches Google, opens the official site and finds the login page. It never types passwords or one-time codes, and stops at CAPTCHA for you.', 'Open Chrome and search Sabarimala online booking website and login'],
   ['Memory', 'It keeps what you tell it on this phone.', 'Remember that I park on level 3'],
   ['Change the look', 'Tap the figure at the top, or say it.', 'Humanoid mode'],
   ['With your PC', 'When it’s linked, your PC gets the commands. Add “on my phone” to do them here.', 'Set an alarm for 7 on my phone'],
@@ -120,7 +123,7 @@ export function PhoneSettings(p: Props) {
 
   return (
     <aside ref={body} className="jv-drawer ps" role="dialog" aria-modal="true" aria-labelledby="ps-title">
-      <style>{SETUP_CSS + CSS}</style>
+      <style>{SETUP_CSS + CSS + SKILLS_CSS}</style>
       <header className="ps-head">
         <button className="ph-ico" onClick={() => go(pageBefore(page))} aria-label={page === 'menu' ? 'Close settings' : 'Back'}><ArrowLeft size={24} /></button>
         <h2 id="ps-title" ref={title} tabIndex={-1}>{TITLES[page]}</h2>
@@ -140,6 +143,9 @@ export function PhoneSettings(p: Props) {
               {!web && <Row icon={BellRing} name="Reminders & routines" now="Alarms that ring with the app closed" onClick={() => go('reminders')} />}
               <Row icon={Brain} name="Memory & history" now="What it remembers and your chats" onClick={() => go('memory')} />
               {!web && <Row icon={Globe} name="Web browser" now="Sites, logins and tasks the AI did" onClick={() => go('browser')} />}
+            </Card>
+            <Card>
+              <Row icon={Sparkles} name="Skills & tools" now="Everything OpenUltron ships, and what this phone can do" onClick={() => go('skills')} />
             </Card>
             <Card>
               <Row icon={Heart} name="Support Ultron" now={p.supporter ? `Thank you, ${p.supporter.who}` : 'Ultron is free. Help keep it going'} onClick={() => go('support')} />
@@ -290,6 +296,7 @@ export function PhoneSettings(p: Props) {
         {page === 'diag' && <PhoneDiagnostics />}
         {page === 'memory' && <PhoneMemory />}
         {page === 'browser' && <PhoneBrowser />}
+        {page === 'skills' && <PhoneSkills />}
 
         {page === 'support' && <Support supporter={p.supporter} onKey={p.onKey} onSupport={p.onSupport} />}
 

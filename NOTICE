@@ -67,6 +67,17 @@ commit 881ddba:
     and wifiOnly = true keeps the original Wi-Fi-only behaviour. The update
     downloader (UpdatePlugin) accepts this fork's own release URLs and installs
     them, since the upstream APK has a different package and signing key.
+  - An AI web browser (v2.1.0) under com.personalai.assistant.browser/plugins:
+    BrowserWindow.kt (a real Chromium WebView), WebVault.kt (Android Keystore
+    AES-GCM login vault), BrowserPlugin.kt (plugin airbrowser) and the website
+    task runner in frontend/src/lib/webagent.ts, webtasks.ts, browserCommand.ts.
+  - Chrome control and skills (v2.2.0): com.ultron.phone ChromeRules.kt and
+    ChromePlugin.kt (plugin ultronchrome) plus a Chrome job in PilotService.kt
+    that opens Chrome by package, searches Google, opens the official site and
+    finds its login page through Chrome's accessibility tree; the Skills
+    Manager (frontend/src/components/PhoneSkills.tsx, lib/phoneSkills.ts) and
+    docs/OPENULTRON-AUDIT.md; and an offline calculator in frontend/src/lib/
+    commands.ts.
   - A Gradle/CI build that compiles the above into an installable APK.
 
 No Open Ultron code was removed; the original features, plugins, third-party

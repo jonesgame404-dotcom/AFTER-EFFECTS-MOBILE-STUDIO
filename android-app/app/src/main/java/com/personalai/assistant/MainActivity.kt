@@ -85,6 +85,8 @@ class MainActivity : ComponentActivity() {
         bridge.register("ultronpilot", PilotPlugin(this))
         bridge.register("ultronnotice", NoticePlugin(this))
         bridge.register("ultronupdate", UpdatePlugin(this))
+        // Chrome browser automation (v2.2.0): which browsers exist + search/login jobs on real Chrome.
+        bridge.register("ultronchrome", com.ultron.phone.ChromePlugin(this))
         // Extra native helpers for the new screens (reminders, phone control, diagnostics).
         registerExtendedPlugins()
 
@@ -215,6 +217,14 @@ class MainActivity : ComponentActivity() {
             webView.post {
                 webView.evaluateJavascript(
                     "window.__airBrowserEvent && window.__airBrowserEvent(${org.json.JSONObject.quote(event)})", null
+                )
+            }
+        }
+        // Chrome job progress states (opening-chrome, searching, finding-site, …) reach the page.
+        com.ultron.phone.ChromeBus.sink = { state ->
+            webView.post {
+                webView.evaluateJavascript(
+                    "window.__airChromeState && window.__airChromeState(${org.json.JSONObject.quote(state)})", null
                 )
             }
         }

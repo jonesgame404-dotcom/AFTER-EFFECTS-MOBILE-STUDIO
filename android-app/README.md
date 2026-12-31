@@ -25,6 +25,8 @@ release/MyPersonalAIAssistant-debug.apk
 | `app/src/main/java/com/personalai/assistant/MainActivity.kt` | The single screen: a WebView loading `assets/www/index.html` via `WebViewAssetLoader` from a secure origin, plus camera/mic/file-chooser permission handling. |
 | `app/src/main/java/com/personalai/assistant/plugins/` | New plugins: `airdevice` (device info, apps, settings pages, flashlight, dialer, SMS composer), `airmedia` (volume/media keys), `airreminder` (AlarmManager reminders), `airfiles` (photos/videos), `airmemory` (Android Keystore AES-GCM store), `airdiag` (permission/diagnostics status), `airbrowser` (the AI web browser: a real visible Chromium WebView driven step by step, encrypted website logins, downloads, uploads and screenshots). |
 | `app/src/main/java/com/personalai/assistant/reminders/` | Reminder storage (no-backup) and scheduling/receivers that survive reboot. |
+| `app/src/main/java/com/ultron/phone/ChromePlugin.kt`, `ChromeRules.kt` | Chrome control (plugin `ultronchrome`): which browsers this phone has, and running a Chrome job (`status`, `job`, `view`, `allow`, `halt`). The job itself lives in `PilotService.chrome()`; the pure rules are unit-tested in `ChromeRulesTest.kt`. |
+| `frontend/src/components/PhoneSkills.tsx`, `frontend/src/lib/phoneSkills.ts` | Settings → Skills & tools: every tool, skill pipeline, connector, channel, engine, speech and security module OpenUltron ships, with its real status on this phone (integrated / partly / needs porting / not on phone). Generated from `docs/OPENULTRON-AUDIT.md`. |
 | `frontend/public/tauri-shim.js` | The Tauri IPC shim loaded by the HUD (no-op outside the Android app). |
 | `frontend/public/holo/index.html` | The holographic female assistant (ARIA): a procedural WebGL bust with lip-sync, expressions and idle/listening/thinking/speaking states. No external assets or network. |
 
@@ -62,6 +64,11 @@ Node 22+.
   you before it is logged in to. Paying, buying, submitting an official application, deleting
   an account and publishing anything always stop for your explicit yes, and CAPTCHA, one-time
   codes and two-step checks are never bypassed.
+- Chrome control (`ultronchrome`): Chrome is opened by its package through PackageManager and driven
+  only through Chrome's own accessibility tree while the user has Pilot allowed. It never types
+  passwords, never reads or types one-time codes, stops at CAPTCHA for the user, and STOP works at
+  every step. Without Pilot it only opens a real Google results page with an ACTION_VIEW intent and
+  says that is all it did.
 - AI keys are stored via the original Open Ultron vault (`ultron_vault`); personal
   memory can be kept in Android Keystore AES-256-GCM storage (`airmemory`) and cleared
   by you.

@@ -241,3 +241,40 @@ export const browserAutofill = (url = '', submit = true): Promise<AutofillResult
   air('browser|autofill', { url, submit });
 export const browserSignout = (url = ''): Promise<{ ok: boolean; clickedControl: boolean; url: string }> =>
   air('browser|signout', { url });
+
+// ------------------------------------------------------------------ Chrome control (ultronchrome, v2.2.0)
+// Drives the real Chrome screen when Pilot (Accessibility) is allowed; falls back to a plain
+// ACTION_VIEW intent when it is not. See chromeCommand.ts / chromeRun.ts.
+const chrome = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
+  invoke<T>(`plugin:ultronchrome|${cmd}`, args ?? {});
+
+export type ChromeBrowser = { pkg: string; label: string; chrome: boolean };
+export type ChromePhoneStatus = {
+  browsers: ChromeBrowser[];
+  piloting: boolean;
+  accessibility: boolean;
+  chrome: string;
+  chromeLabel: string;
+  whyNoChrome: string;
+};
+/** What this phone really has: Chrome (or another browser) and whether Pilot can drive it. */
+export async function chromePhoneStatus(): Promise<ChromePhoneStatus> {
+  const empty: ChromePhoneStatus = { browsers: [], piloting: false, accessibility: false, chrome: '', chromeLabel: '', whyNoChrome: '' };
+  try {
+    const r = await chrome<Partial<ChromePhoneStatus>>('status');
+    return { ...empty, ...r, browsers: r?.browsers ?? [] };
+  } catch {
+    return empty;
+  }
+}
+export type ChromeGoalKind = 'search' | 'open' | 'login' | 'search-login';
+/** Full Chrome job on the real screen (needs Pilot allowed). Resolves with what to say. */
+export const chromeRunJob = (query: string, url = '', goal: ChromeGoalKind = 'search', pkg = ''): Promise<{ said: string }> =>
+  chrome('job', { query, url, goal, pkg });
+/** Opens the search/address with a plain ACTION_VIEW intent — no Accessibility needed. */
+export const chromeOpenView = (query: string, url = '', goal = 'search', pkg = ''): Promise<{ url: string }> =>
+  chrome('view', { query, url, goal, pkg });
+/** Opens Android's Accessibility settings so Pilot can be switched on. */
+export const chromeAllowPilot = (): Promise<void> => chrome<void>('allow').catch(() => undefined);
+/** Ends the running Chrome job (STOP button). */
+export const chromeHaltJob = (): Promise<void> => chrome<void>('halt').catch(() => undefined);

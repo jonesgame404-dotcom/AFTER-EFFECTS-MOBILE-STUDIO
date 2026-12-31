@@ -6,6 +6,16 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '2.2.0',
+    items: [
+      ['“Open Chrome and search … and login”', 'Say “Open Chrome and search Sabarimala online booking website and login” (English, Kannada, Hindi or a mix). Ultron opens Chrome itself, searches Google, opens the official site and finds its login page — and says honestly each thing it actually did.'],
+      ['Drives real Chrome, or opens the results', 'With Pilot allowed it taps through Chrome’s own screen; without Pilot it opens the real Google results in Chrome and tells you that is all it did. No Chrome installed: it says so and offers the browsers you do have.'],
+      ['Passwords, codes and robot checks stay yours', 'It never types passwords, never reads or types one-time codes, and stops at CAPTCHA for you to finish. STOP works at every step.'],
+      ['Skills and tools page', 'Settings → Skills & tools lists everything OpenUltron ships — tools, skill pipelines, connectors, channels, engines, speech — with what really works on this phone, what needs porting, and what cannot be here. Search it or browse by group.'],
+      ['Works out sums offline', '“Calculate 12 times 7”, “what is 15% of 240” and similar maths are answered on the phone with no AI key and no internet.'],
+    ],
+  },
+  {
     version: '2.1.0',
     items: [
       ['Talks to websites for you', 'Say “open github.com and log in”, “find my latest booking on makemytrip.com” or “download the invoice from example.com”. The app opens a real browser, plans the steps, does them and tells you when it is finished.'],

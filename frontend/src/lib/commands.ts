@@ -106,9 +106,26 @@ const RULES: Rule[] = [
     const on = what.match(/^(.{2,}) (?:on|in|with) (youtube|spotify)$/i);
     return what.split(/\s+/).length > 10 ? null : { action: 'playthis', text: on ? on[1] : what };
   }],
+  // Offline maths: "calculate 12 times 7", "what is 15% of 240", "what's 3 plus 4".
+  ['(?:calculate|calc|compute|work out|what(?:\'?s| is)|how much is) (?!.*\\b(?:weather|news|time|date|day|name|meaning|capital|distance|temperature|price|score|result|status|battery)\b)(.{2,60})', (m) => {
+    const expr = maths(m[1]);
+    return expr ? { action: 'calc', text: expr } : null;
+  }],
+  ['(.{2,60}) (?:equals|is equal to)(?: what)?', (m) => {
+    const expr = maths(m[1]);
+    return expr ? { action: 'calc', text: expr } : null;
+  }],
   // Last, and only when the phone really has such an app: "open the door" goes to the AI.
   [`(?:open|launch|start) (?:the |my )?${NAME}`, (m) => ({ action: 'open', text: m[1].trim() })],
 ];
+
+/** A phrase that is arithmetic (digits plus maths words/symbols only), or null. */
+export function maths(phrase: string): string | null {
+  if (!/\d/.test(phrase)) return null;
+  const words = /\b(?:percent|of|plus|minus|times|multiplied|by|divided|over|and|to|the|power|squared|cubed)\b/gi;
+  if (/[a-z]{2,}/i.test(phrase.replace(words, ' '))) return null;
+  return phrase.trim();
+}
 
 // Not \W: that also strips Hindi letters and vowel signs.
 const FILLER = /^[^\p{L}\p{M}\p{N}+]*((hey|ok|okay)\s+)?(ultron[\s,.!]+)?((please|can you|could you)\s+)*|([\s,]+(please|ultron|sir))*[^\p{L}\p{M}\p{N}%]*$/giu;
@@ -131,4 +148,80 @@ export function parseCommand(said: string, linked = false, now = new Date()): Co
 export const runCommand = (c: Command): Promise<string | null> =>
   c.action === 'brief' ? brief(c.text ?? '') :
   c.action === 'toofar' ? Promise.resolve('I can set reminders up to 24 hours ahead for now.') :
+  c.action === 'calc' ? Promise.resolve(calcSaid(c.text ?? '')) :
   invoke<{ said?: string }>('plugin:ultroncommand|run', c).then((r) => r.said || null, () => null);
+
+// ------------------------------------------------------------------ offline calculator (no eval)
+/** A small recursive-descent arithmetic evaluator: numbers, + - * / ^, parentheses, percent. */
+function calc(expr: string): number | null {
+  let src = expr.replace(/x|×/gi, '*').replace(/÷/g, '/').replace(/,(?=\d)/g, '');
+  // "15% of 240" → "(15/100)*240" before parsing.
+  src = src.replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*/gi, '($1/100)*');
+  let i = 0;
+  const skip = () => { while (i < src.length && /\s/.test(src[i])) i++; };
+  const number = (): number | null => {
+    skip();
+    const m = /^\d+(?:\.\d+)?/.exec(src.slice(i));
+    if (!m) return null;
+    i += m[0].length;
+    return Number(m[0]);
+  };
+  const primary = (): number | null => {
+    skip();
+    if (src[i] === '(') { i++; const v = sum(); skip(); if (src[i] === ')') i++; return v; }
+    if (src[i] === '-') { i++; const v = primary(); return v === null ? null : -v; }
+    return number();
+  };
+  const power = (): number | null => {
+    const base = primary();
+    if (base === null) return null;
+    skip();
+    if (src[i] === '^') { i++; const e = power(); return e === null ? null : Math.pow(base, e); }
+    return base;
+  };
+  const product = (): number | null => {
+    let v = power();
+    if (v === null) return null;
+    for (;;) {
+      skip();
+      const op = src[i];
+      if (op === '*') { i++; const r = power(); if (r === null) return null; v *= r; }
+      else if (op === '/') { i++; const r = power(); if (r === null) return null; v /= r; }
+      else if (op === '%' && src[i + 1] !== undefined && /\d/.test(src[i + 1])) { i++; const r = power(); if (r === null) return null; v %= r; }
+      else return v;
+    }
+  };
+  const sum = (): number | null => {
+    let v = product();
+    if (v === null) return null;
+    for (;;) {
+      skip();
+      const op = src[i];
+      if (op === '+' || op === '-') {
+        i++;
+        const r = product();
+        if (r === null) return null;
+        v = op === '+' ? v + r : v - r;
+      } else return v;
+    }
+  };
+  const v = sum();
+  skip();
+  if (v === null || i < src.length || !isFinite(v)) return null;
+  return v;
+}
+const fmt = (n: number): string => (Math.abs(n) >= 1e12 || (n !== 0 && Math.abs(n) < 1e-6) ? n.toExponential(6) : String(Number(n.toFixed(10))));
+/** What Ultron says for "calculate 12 times 7". */
+export function calcSaid(expr: string): string | null {
+  const cleaned = expr
+    .trim()
+    .replace(/\bpercent of\b/gi, '% of')
+    .replace(/\bpercent\b/gi, '%')
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+    .replace(/\bmultiplied by\b|\btimes\b/gi, '*')
+    .replace(/\bdivided by\b|\bover\b/gi, '/');
+  const v = calc(cleaned);
+  if (v === null) return null;
+  return `${fmt(v)}.`;
+}
