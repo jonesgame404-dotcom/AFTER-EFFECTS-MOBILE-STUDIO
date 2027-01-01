@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Sabarimala temple emblem">
+  <!-- stepped base -->
+  <path d="M10 56h44"/>
+  <path d="M14 50h36"/>
+  <path d="M18 44h28"/>
+  <!-- sanctum walls -->
+  <path d="M22 44V26h20v18"/>
+  <!-- roof tiers -->
+  <path d="M20 26h24"/>
+  <path d="M24 26l8-12 8 12"/>
+  <path d="M30 14l2-6 2 6"/>
+  <!-- finial -->
+  <circle cx="32" cy="5" r="1.6" fill="#111111" stroke="none"/>
+  <!-- door -->
+  <path d="M28 44v-8a4 4 0 0 1 8 0v8"/>
+  <!-- side lamps -->
+  <path d="M12 44v-6M12 38h0"/>
+  <path d="M52 44v-6"/>
+  <path d="M9 50l3-3M55 50l-3-3"/>
+</svg>

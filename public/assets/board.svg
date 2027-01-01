@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Travancore Devaswom Board emblem">
+  <circle cx="32" cy="32" r="29" stroke="#111111" stroke-width="2.6"/>
+  <circle cx="32" cy="32" r="23.5" stroke="#111111" stroke-width="1.2"/>
+  <!-- nilavilakku (traditional lamp) -->
+  <g stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 16c3.2 4.2 5 7 5 10a5 5 0 0 1-10 0c0-3 1.8-5.8 5-10z"/>
+    <path d="M32 31v10"/>
+    <path d="M25 41h14"/>
+    <path d="M22 46h20"/>
+    <path d="M26 50h12"/>
+  </g>
+  <!-- tick marks around the ring -->
+  <g stroke="#111111" stroke-width="1.6" stroke-linecap="round">
+    <path d="M32 3v4M32 57v4M3 32h4M57 32h4"/>
+    <path d="M12 12l2.8 2.8M49.2 49.2L52 52M52 12l-2.8 2.8M14.8 49.2L12 52"/>
+  </g>
+</svg>

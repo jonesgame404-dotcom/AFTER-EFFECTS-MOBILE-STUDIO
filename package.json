@@ -1,0 +1,21 @@
+{
+  "name": "sabarimala-online-booking",
+  "version": "1.0.0",
+  "description": "Sabarimala Online Booking - Travancore Devaswom Board inspired Virtual-Q booking website",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "dev": "node --no-warnings --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2",
+    "multer": "^2.0.2",
+    "qrcode": "^1.5.4"
+  }
+}
