@@ -1,20 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Sabarimala temple emblem">
-  <!-- stepped base -->
-  <path d="M10 56h44"/>
-  <path d="M14 50h36"/>
-  <path d="M18 44h28"/>
-  <!-- sanctum walls -->
-  <path d="M22 44V26h20v18"/>
-  <!-- roof tiers -->
-  <path d="M20 26h24"/>
-  <path d="M24 26l8-12 8 12"/>
-  <path d="M30 14l2-6 2 6"/>
-  <!-- finial -->
-  <circle cx="32" cy="5" r="1.6" fill="#111111" stroke="none"/>
-  <!-- door -->
-  <path d="M28 44v-8a4 4 0 0 1 8 0v8"/>
-  <!-- side lamps -->
-  <path d="M12 44v-6M12 38h0"/>
-  <path d="M52 44v-6"/>
-  <path d="M9 50l3-3M55 50l-3-3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#111111" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Lord Ayyappa temple emblem">
+  <!-- prabhavali (flame arch behind the deity) -->
+  <path d="M32 2.5C20 8 13.5 20 15.5 32c1.6 9.8 8.4 15.8 16.5 15.8S46.9 41.8 48.5 32C50.5 20 44 8 32 2.5Z" stroke-width="2.2"/>
+  <path d="M32 6.5C23 11 18 20.5 19.5 31c1.2 7.6 6.2 12.3 12.5 12.3s11.3-4.7 12.5-12.3C46 20.5 41 11 32 6.5Z" stroke-width="1.1"/>
+  <!-- small flame tips around the arch -->
+  <g stroke-width="1.6">
+    <path d="M15 20l-3.4-2.4M13 29l-4-.6M17 11.5L14.6 8.4M49 20l3.4-2.4M51 29l4-.6M47 11.5l2.4-3.1"/>
+  </g>
+  <!-- crown (kireedam) -->
+  <path d="M32 7.5l4.6 7H27.4Z" fill="#111111" stroke="none"/>
+  <path d="M25.5 18.5L32 10l6.5 8.5Z" stroke-width="1.8"/>
+  <path d="M26 21.5h12" stroke-width="2.4"/>
+  <circle cx="32" cy="8.6" r="1.3" fill="#111111" stroke="none"/>
+  <!-- head -->
+  <circle cx="32" cy="25" r="3.6" stroke-width="1.8"/>
+  <path d="M28.6 24.4h.01M35.4 24.4h.01" stroke-width="2.2"/>
+  <!-- torso -->
+  <path d="M26.5 29.5 Q32 33 37.5 29.5 L38.5 39 L25.5 39 Z" fill="#111111" stroke="none"/>
+  <!-- necklace -->
+  <path d="M28.5 30.5 Q32 34 35.5 30.5" stroke="#ffffff" stroke-width="1.2"/>
+  <!-- arms: blessing right, resting left -->
+  <path d="M37.5 31 L41.5 35.5" stroke-width="2.6"/>
+  <circle cx="42" cy="36.5" r="1.8" fill="#111111" stroke="none"/>
+  <path d="M26.5 31 L22.8 37.5" stroke-width="2.6"/>
+  <!-- seated base -->
+  <path d="M21 44.5 Q32 40.5 43 44.5 L45 50 L19 50 Z" stroke-width="1.9"/>
+  <!-- lotus pedestal -->
+  <path d="M14 52 Q19 57.5 24 53.5 Q29 58.5 32 54.5 Q35 58.5 40 53.5 Q45 57.5 50 52" stroke-width="1.8"/>
+  <path d="M11 58.5h42" stroke-width="2.2"/>
+  <path d="M16 62h32" stroke-width="2"/>
 </svg>

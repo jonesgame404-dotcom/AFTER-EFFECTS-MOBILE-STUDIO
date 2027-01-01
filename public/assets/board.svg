@@ -1,17 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Travancore Devaswom Board emblem">
-  <circle cx="32" cy="32" r="29" stroke="#111111" stroke-width="2.6"/>
-  <circle cx="32" cy="32" r="23.5" stroke="#111111" stroke-width="1.2"/>
-  <!-- nilavilakku (traditional lamp) -->
-  <g stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M32 16c3.2 4.2 5 7 5 10a5 5 0 0 1-10 0c0-3 1.8-5.8 5-10z"/>
-    <path d="M32 31v10"/>
-    <path d="M25 41h14"/>
-    <path d="M22 46h20"/>
-    <path d="M26 50h12"/>
-  </g>
-  <!-- tick marks around the ring -->
-  <g stroke="#111111" stroke-width="1.6" stroke-linecap="round">
-    <path d="M32 3v4M32 57v4M3 32h4M57 32h4"/>
-    <path d="M12 12l2.8 2.8M49.2 49.2L52 52M52 12l-2.8 2.8M14.8 49.2L12 52"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Travancore Devaswom Board seal">
+  <defs>
+    <path id="sealTop" d="M13.5 32 A18.5 18.5 0 0 1 50.5 32"/>
+    <path id="sealBot" d="M15 32 A17 17 0 0 0 49 32"/>
+  </defs>
+  <circle cx="32" cy="32" r="30" stroke="#111111" stroke-width="2.6"/>
+  <circle cx="32" cy="32" r="25.5" stroke="#111111" stroke-width="1.1"/>
+  <circle cx="32" cy="32" r="15.5" stroke="#111111" stroke-width="1" stroke-dasharray="0.1 2.6" stroke-linecap="round"/>
+  <!-- circular lettering -->
+  <text font-family="Georgia, 'Times New Roman', serif" font-size="5" font-weight="700" fill="#111111" letter-spacing="0.6">
+    <textPath href="#sealTop" startOffset="50%" text-anchor="middle" textLength="53" lengthAdjust="spacingAndGlyphs">TRAVANCORE DEVASWOM BOARD</textPath>
+  </text>
+  <text font-family="Georgia, 'Times New Roman', serif" font-size="5.4" font-weight="700" fill="#111111" letter-spacing="2.2">
+    <textPath href="#sealBot" startOffset="50%" text-anchor="middle" textLength="44" lengthAdjust="spacingAndGlyphs">SABARIMALA</textPath>
+  </text>
+  <circle cx="10.5" cy="32" r="1.3" fill="#111111"/>
+  <circle cx="53.5" cy="32" r="1.3" fill="#111111"/>
+  <!-- central nilavilakku (traditional lamp) -->
+  <g stroke="#111111" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 20c2.6 3.4 4 5.6 4 8a4 4 0 0 1-8 0c0-2.4 1.4-4.6 4-8Z" stroke-width="1.9"/>
+    <path d="M25.5 27.2c1.3 1.8 2 3 2 4.2a2 2 0 0 1-4 0c0-1.2.7-2.4 2-4.2Z" stroke-width="1.4"/>
+    <path d="M38.5 27.2c1.3 1.8 2 3 2 4.2a2 2 0 0 1-4 0c0-1.2.7-2.4 2-4.2Z" stroke-width="1.4"/>
+    <path d="M22 34.5 Q32 41 42 34.5" stroke-width="2"/>
+    <path d="M22 34.5 Q32 37.5 42 34.5" stroke-width="1.2"/>
+    <path d="M32 37.5v4" stroke-width="2"/>
+    <path d="M24.5 44.5h15l-2.2 3.4H26.7Z" stroke-width="1.8"/>
+    <path d="M27 50.5h10" stroke-width="1.8"/>
   </g>
 </svg>
