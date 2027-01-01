@@ -6,7 +6,12 @@ import bcrypt from 'bcryptjs';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(__dirname, '..', 'data');
+// On Vercel the project filesystem is read-only — only /tmp is writable.
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : process.env.VERCEL
+    ? '/tmp/sabarimala-data'
+    : path.resolve(__dirname, '..', 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const DB_PATH = path.join(DATA_DIR, 'sabarimala.db');
@@ -209,7 +214,7 @@ export function listBookings(userId) {
 }
 
 export function updateBooking(id, fields) {
-  const allowed = ['pilgrim_name', 'gender', 'age', 'mobile', 'email', 'visit_date', 'slot_id'];
+  const allowed = ['pilgrim_name', 'gender', 'age', 'mobile', 'email', 'visit_date', 'slot_id', 'photo_path'];
   const sets = [];
   const values = [];
   for (const key of allowed) {

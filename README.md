@@ -43,6 +43,26 @@ Then open <http://localhost:3000>.
 Data is stored in a local SQLite database at `data/sabarimala.db` and
 photographs under `uploads/` — no external database setup is needed.
 
+## Deploying on Vercel
+
+The project is Vercel-ready:
+
+- `api/index.js` is the serverless entry point (exports the Express app from `src/server.js`)
+- `vercel.json` rewrites every `/api/*` request to that function
+- `public/` is served as static files (`outputDirectory: public`)
+- On Vercel, the SQLite database and uploaded photographs automatically use
+  `/tmp` (the only writable location in a serverless function)
+
+> **Note:** serverless `/tmp` storage is ephemeral — accounts, bookings and
+> photos created on Vercel may be lost when a function instance is recycled.
+> For a production launch, move the data layer to a hosted database
+> (e.g. Supabase Postgres) and photographs to object storage.
+
+To deploy: push this repository to GitHub, then import it at
+<https://vercel.com/new> (Framework preset: **Other**, Output Directory:
+`public`, Node.js 22.x), or deploy via the Vercel connector/API with
+`git_source` pointing at this repo and branch.
+
 ## Project structure
 
 ```

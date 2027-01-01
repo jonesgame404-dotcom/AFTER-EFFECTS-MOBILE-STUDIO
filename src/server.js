@@ -40,7 +40,12 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const UPLOADS_DIR = path.join(ROOT, 'uploads');
+// On Vercel the project filesystem is read-only — only /tmp is writable.
+const UPLOADS_DIR = process.env.UPLOAD_DIR
+  ? path.resolve(process.env.UPLOAD_DIR)
+  : process.env.VERCEL
+    ? '/tmp/sabarimala-uploads'
+    : path.join(ROOT, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const PORT = Number(process.env.PORT || 3000);
@@ -121,7 +126,8 @@ function setSessionCookie(res, token, expires) {
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: false,
+    // Vercel (and any production HTTPS host) must send Secure cookies.
+    secure: Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production',
     expires,
     path: '/',
   });
@@ -160,7 +166,7 @@ app.post('/api/auth/register', (req, res) => {
   const user = createUser({ name, mobile: m, email: e, password });
   const { token, expires } = createSession(user.id, SESSION_DAYS);
   setSessionCookie(res, token, expires);
-  res.status(201).json({ user });
+  res.status(201).json({ user: publicUser(user) });
 });
 
 app.post('/api/auth/login', (req, res) => {
@@ -228,7 +234,7 @@ app.put('/api/profile', requireAuth, upload.single('photo'), (req, res) => {
   }
 
   const user = updateUser(req.user.id, fields);
-  res.json({ user });
+  res.json({ user: publicUser(user) });
 });
 
 app.get('/api/profile/photo', requireAuth, (req, res) => {
@@ -435,6 +441,12 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Something went wrong. Please try again.' });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Sabarimala Online Booking running at http://0.0.0.0:${PORT}`);
-});
+export default app;
+
+// Local / traditional hosting only. On Vercel the app is invoked as a
+// serverless function (see api/index.js) and must not call listen().
+if (!process.env.VERCEL) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Sabarimala Online Booking running at http://0.0.0.0:${PORT}`);
+  });
+}
