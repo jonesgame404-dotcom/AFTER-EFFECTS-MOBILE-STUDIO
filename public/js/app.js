@@ -99,6 +99,110 @@ function fmtDateTime(iso) {
   });
 }
 
+/* DD-MM-YYYY format used on the printed Virtual-Q coupon */
+function fmtDMY(value) {
+  if (!value) return '—';
+  const m = String(value).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return String(value);
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+/* "04:00 AM – 06:00 AM" -> { text: "04:00 - 06:00", startMin: 240 } */
+function slotRange24(label) {
+  const parts = String(label || '').split(/[-–—]/).map((s) => s.trim()).filter(Boolean);
+  const conv = (t) => {
+    const m = t && t.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+    if (!m) return null;
+    let h = Number(m[1]) % 12;
+    if (/pm/i.test(m[3] || '')) h += 12;
+    return { h, min: Number(m[2]), sum: h * 60 + Number(m[2]) };
+  };
+  const a = conv(parts[0]);
+  const b = conv(parts[1]);
+  if (!a || !b) return { text: String(label || ''), startMin: 0 };
+  const pad = (n) => String(n).padStart(2, '0');
+  return { text: `${pad(a.h)}:${pad(a.min)} - ${pad(b.h)}:${pad(b.min)}`, startMin: a.sum };
+}
+
+/* Reporting window: opens 3 hours before the slot, closes 1 hour before.
+   e.g. a 07:00 slot reports 04:00 - 06:00, as on the official coupon. */
+function reportingWindow(label) {
+  const { startMin } = slotRange24(label);
+  const fmt = (min) => {
+    const v = ((min % 1440) + 1440) % 1440;
+    return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
+  };
+  return `${fmt(startMin - 180)} - ${fmt(startMin - 60)}`;
+}
+
+const COUPON_ROUTE = 'Vandiperiyar - Sathram - Pulmedu - 16 Kms';
+
+function couponIcon(kind) {
+  const s = 'width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+  const icons = {
+    calendar: `<svg ${s}><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/><circle cx="8.5" cy="13.5" r="0.6" fill="#111"/><circle cx="12" cy="13.5" r="0.6" fill="#111"/><circle cx="15.5" cy="13.5" r="0.6" fill="#111"/><circle cx="8.5" cy="17" r="0.6" fill="#111"/><circle cx="12" cy="17" r="0.6" fill="#111"/></svg>`,
+    calendarCheck: `<svg ${s}><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/><path d="M9 15.5l2 2 4-4.5"/></svg>`,
+    clock: `<svg ${s}><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>`,
+    reporting: `<svg ${s}><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.8M9 2.8h6"/></svg>`,
+    user: `<svg ${s}><circle cx="12" cy="8.5" r="3.4"/><path d="M5.5 20c.8-3.4 3.4-5.2 6.5-5.2s5.7 1.8 6.5 5.2"/></svg>`,
+    route: `<svg ${s}><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.2 17.8C11 15 13 12.5 15.6 7.2" stroke-dasharray="2.5 2.5"/></svg>`,
+  };
+  return icons[kind] || icons.calendar;
+}
+
+function stampSvg(cancelled, uid) {
+  const c = cancelled ? '#b3261e' : '#8f8f8f';
+  const top = cancelled ? 'CANCELLED' : 'SUCCESS';
+  const bottom = cancelled ? 'INVALID COUPON' : 'FREE OF COST';
+  const mark = cancelled
+    ? `<path d="M72 72 L128 128 M128 72 L72 128" stroke="${c}" stroke-width="15" stroke-linecap="round"/>`
+    : `<path d="M62 105 L91 135 L143 68" stroke="${c}" stroke-width="15" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<svg viewBox="0 0 200 200" role="img" aria-label="${esc(top)} stamp">
+    <defs>
+      <path id="stampTop-${uid}" d="M 36 100 A 64 64 0 0 1 164 100" fill="none"/>
+      <path id="stampBot-${uid}" d="M 34 100 A 66 66 0 0 0 166 100" fill="none"/>
+    </defs>
+    <circle cx="100" cy="100" r="95" fill="none" stroke="${c}" stroke-width="3"/>
+    <circle cx="100" cy="100" r="87" fill="none" stroke="${c}" stroke-width="1.4"/>
+    <circle cx="100" cy="100" r="52" fill="none" stroke="${c}" stroke-width="2"/>
+    <text font-size="18" font-weight="800" fill="${c}" letter-spacing="3" font-family="Arial, sans-serif"><textPath href="#stampTop-${uid}" startOffset="50%" text-anchor="middle">${top}</textPath></text>
+    <text font-size="15" font-weight="800" fill="${c}" letter-spacing="2" font-family="Arial, sans-serif"><textPath href="#stampBot-${uid}" startOffset="50%" text-anchor="middle">${bottom}</textPath></text>
+    <polygon points="40,90 42.8,96.8 50,97.2 44.4,101.4 46.2,108.3 40,104.4 33.8,108.3 35.6,101.4 30,97.2 37.2,96.8" fill="${c}"/>
+    ${mark}
+  </svg>`;
+}
+
+function couponHeadHtml() {
+  return `<div class="coupon__head2">
+    <img class="coupon__emblem" src="/assets/temple.svg" alt="Sabarimala temple emblem" />
+    <div class="coupon__headc">
+      <div class="coupon__board">Travancore Devaswom Board</div>
+      <div class="coupon__bar">SABARIMALA VIRTUAL-Q Booking Coupon</div>
+      <div class="coupon__verifyline">Verification of this coupon is compulsory for Darshan through Virtual-Q</div>
+    </div>
+    <img class="coupon__seal" src="/assets/board.svg" alt="Travancore Devaswom Board emblem" />
+  </div>`;
+}
+
+function couponDetailsHtml({ bookingDate, visitDate, slotLabel, pilgrimLine }) {
+  const row = (icon, label, value) => `
+      <div class="coupon__drow">
+        <span class="coupon__dicon">${couponIcon(icon)}</span>
+        <span class="coupon__dtext"><span class="coupon__dlabel">${label}</span><span class="coupon__dvalue">${value}</span></span>
+      </div>`;
+  return `<div class="coupon__details">
+      ${row('calendar', 'Date of Booking', esc(bookingDate))}
+      ${row('calendarCheck', 'Date of Visit', esc(visitDate))}
+      <div class="coupon__ddiv"></div>
+      ${row('clock', 'Selected Time Slot', esc(slotRange24(slotLabel).text))}
+      ${row('reporting', 'Reporting Time', esc(reportingWindow(slotLabel)))}
+      <div class="coupon__ddiv"></div>
+      ${row('user', 'Pilgrim Name / Gender', esc(pilgrimLine))}
+      <div class="coupon__ddiv"></div>
+      ${row('route', 'Route', esc(COUPON_ROUTE))}
+    </div>`;
+}
+
 function toast(message, type = 'info', timeout = 3200) {
   const el = document.createElement('div');
   el.className = `toast toast--${type}`;
@@ -459,29 +563,24 @@ async function viewHome() {
       <p class="section-lead">Every confirmed booking generates a signed QR coupon like the one below.</p>
       <div class="grid coupon-preview-grid mt-20">
         <div class="coupon reveal" style="--d:0ms; max-width: 440px;">
-          <div class="coupon__head">
-            <img src="/assets/temple.svg" alt="" />
-            <div>
-              <span class="brand__title" style="color:#fff">Sabarimala Online Booking</span>
-              <small>Travancore Devaswom Board</small>
+          ${couponHeadHtml()}
+          <div class="coupon__photo">
+            <div class="coupon__photoFallback">
+              <svg width="86" height="86" viewBox="0 0 24 24" fill="none" stroke="#9a9a9a" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.9-3.8 3.9-5.8 7.5-5.8s6.6 2 7.5 5.8"/></svg>
             </div>
           </div>
-          <div class="coupon__title">
-            <h2>Virtual-Q Booking Coupon</h2>
-            <p>Sample &middot; Darshan entry pass</p>
+          <div class="coupon__detailsWrap">
+            ${couponDetailsHtml({
+              bookingDate: fmtDMY(state.config?.today || state.config?.minDate),
+              visitDate: fmtDMY(state.config?.minDate),
+              slotLabel: state.config?.slots?.[1]?.label || state.config?.slots?.[0]?.label || '',
+              pilgrimLine: 'SAMPLE PILGRIM / Male',
+            })}
+            <div class="coupon__stamp">${stampSvg(false, 'sample')}</div>
           </div>
-          <div class="coupon__ref">
-            <span class="small muted">Booking ref</span>
-            <b>TDB-VQ-SAMPLE</b>
-            <span class="badge badge--confirmed">Confirmed</span>
-          </div>
-          <div class="coupon__qr">${fakeQr()}<figcaption>Scan to verify at the queue</figcaption></div>
-          <div class="coupon__rows">
-            <div class="coupon__row"><span>Pilgrim</span><b>Sample Pilgrim</b></div>
-            <div class="coupon__row"><span>Date of visit</span><b>${esc(fmtDate(state.config?.minDate))}</b></div>
-            <div class="coupon__row"><span>Time slot</span><b>${esc(state.config?.slots[0]?.label || '')}</b></div>
-          </div>
-          <div class="coupon__foot">This is a sample layout &middot; Not a valid entry pass</div>
+          <div class="coupon__qrbox">${fakeQr()}</div>
+          <div class="coupon__bignref">TDB-VQ-SAMPLE</div>
+          <div class="coupon__foot">Sample layout &middot; Not a valid entry pass</div>
         </div>
         <div class="reveal" style="--d:120ms">
           <div class="card card--pad">
@@ -1047,45 +1146,29 @@ async function viewBooking(params) {
     </div>
 
     <div class="coupon" id="couponCard">
-      ${cancelled ? '<div class="stamp stamp--cancelled">Cancelled</div>' : '<div class="stamp">Confirmed</div>'}
-      <div class="coupon__head">
-        <img src="/assets/temple.svg" alt="" />
-        <div>
-          <span class="brand__title" style="color:#fff">Sabarimala Online Booking</span>
-          <small>Travancore Devaswom Board &middot; Virtual-Q</small>
-        </div>
+      ${couponHeadHtml()}
+      <div class="coupon__photo">
+        <div class="coupon__photoFallback">${esc(initials(b.pilgrim_name))}</div>
+        <img src="/api/bookings/${encodeURIComponent(b.id)}/photo" alt="Pilgrim photograph" onerror="this.remove()" />
       </div>
-      <div class="coupon__title">
-        <h2>Virtual-Q Booking Coupon</h2>
-        <p>Darshan entry pass &middot; ${esc(state.config?.season || '')}</p>
+      <div class="coupon__detailsWrap">
+        ${couponDetailsHtml({
+          bookingDate: fmtDMY(b.created_at),
+          visitDate: fmtDMY(b.visit_date),
+          slotLabel: b.slot?.label || '',
+          pilgrimLine: `${String(b.pilgrim_name || '').toUpperCase()} / ${b.gender || ''}`,
+        })}
+        <div class="coupon__stamp ${cancelled ? 'is-cancelled' : ''}">${stampSvg(cancelled, 'main')}</div>
       </div>
-      <div class="coupon__ref">
-        <div>
-          <div class="small muted">Booking reference</div>
-          <b>${esc(b.booking_ref)}</b>
-        </div>
-        <div style="text-align:right">
-          <div class="small muted">Booked on</div>
-          <b class="small">${esc(fmtDateTime(b.created_at))}</b>
-        </div>
+      <div class="coupon__qrbox">
+        ${data.qr ? `<img class="coupon__qrimg" src="${data.qr}" alt="Verification QR code" />` : ''}
       </div>
-      <div class="coupon__qr">
-        ${data.qr ? `<img src="${data.qr}" alt="Verification QR code" />` : ''}
-        <figcaption>Scan to verify at the queue complex</figcaption>
-      </div>
-      <div class="coupon__rows">
-        <div class="coupon__row"><span>Pilgrim name</span><b>${esc(b.pilgrim_name)}</b></div>
-        <div class="coupon__row"><span>Gender</span><b>${esc(b.gender)}</b></div>
-        <div class="coupon__row"><span>Age</span><b>${esc(b.age)} years</b></div>
-        <div class="coupon__row"><span>Mobile</span><b>+91 ${esc(b.mobile)}</b></div>
-        <div class="coupon__row"><span>Email</span><b>${esc(b.email)}</b></div>
-        <div class="coupon__row"><span>Date of visit</span><b>${esc(fmtDate(b.visit_date))}</b></div>
-        <div class="coupon__row"><span>Time slot</span><b>${esc(b.slot?.label || '')}</b></div>
-      </div>
-      <div class="coupon__foot">
-        Report at the queue 30 minutes early &middot; Carry a valid photo ID &middot; One coupon per pilgrim
-      </div>
+      <div class="coupon__bignref">${esc(b.booking_ref)}</div>
     </div>
+    <p class="small muted center mt-12">
+      ${esc(b.pilgrim_name)} &middot; Age ${esc(b.age)} &middot; +91 ${esc(b.mobile)} &middot; ${esc(b.email)}<br />
+      Report at the queue within the reporting time &middot; Carry a valid photo ID &middot; One coupon per pilgrim
+    </p>
 
     <div class="coupon__actions">
       <button class="btn btn--primary btn--block" id="printBtn" type="button">Print / save coupon</button>
